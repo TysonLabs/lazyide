@@ -188,6 +188,37 @@ pub(crate) fn all_added_diff(content: &str, note: &str) -> FileDiff {
     out
 }
 
+/// A diff where every line of `content` is gone (a file deleted after the
+/// baseline).
+fn all_removed_diff(content: &str) -> FileDiff {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut out = FileDiff {
+        rows: Vec::with_capacity(lines.len() + 1),
+        hunks: vec![DiffHunk {
+            start_row: 0,
+            new_start: 1,
+        }],
+        added: 0,
+        removed: lines.len(),
+    };
+    out.rows.push(DiffRow::Header(format!(
+        "@@ -1,{} +0,0 @@ (deleted since baseline)",
+        lines.len()
+    )));
+    for (i, text) in lines.iter().enumerate() {
+        out.rows.push(DiffRow::Pair {
+            left: Some(DiffLine {
+                kind: DiffLineKind::Removed,
+                old_no: Some(i + 1),
+                new_no: None,
+                text: (*text).to_string(),
+            }),
+            right: None,
+        });
+    }
+    out
+}
+
 /// Result of asking git for a file's diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DiffOutcome {
@@ -286,6 +317,25 @@ fn git_diff_vs_baseline(root: &Path, file_path: &Path) -> DiffOutcome {
             Some(0) => DiffOutcome::Ignored,
             Some(1) => new_file_outcome(file_path, "new since baseline"),
             _ => DiffOutcome::Clean,
+        };
+    }
+    // Deleted after the mark: `git diff <blob> -- <path>` needs the file, so
+    // show the snapshot content as removed.
+    if !file_path.exists() {
+        let Ok(show) = git().arg("show").arg(&blob).output() else {
+            return DiffOutcome::Clean;
+        };
+        if !show.status.success() {
+            return DiffOutcome::Clean;
+        }
+        if show.stdout.contains(&0) {
+            return DiffOutcome::Binary;
+        }
+        let content = String::from_utf8_lossy(&show.stdout);
+        return if content.is_empty() {
+            DiffOutcome::Clean
+        } else {
+            DiffOutcome::Diff(all_removed_diff(&content))
         };
     }
     let output = git()
@@ -607,6 +657,37 @@ index 1..2 100644
             git_diff_for_file(root, &created, DiffBase::Baseline),
             DiffOutcome::Clean
         );
+    }
+
+    /// Same as the HEAD diff does for a deleted tracked file: the deletion is
+    /// shown, not reported as "no changes".
+    #[test]
+    fn file_deleted_after_baseline_shows_every_line_removed() {
+        use crate::baseline::{mark_baseline, tests::init_repo};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        if init_repo(root).is_none() {
+            return;
+        }
+        let untracked = root.join("notes.txt");
+        std::fs::write(&untracked, "one\ntwo\n").expect("write");
+        mark_baseline(root).expect("mark");
+        std::fs::remove_file(&untracked).expect("remove");
+        std::fs::remove_file(root.join("tracked.txt")).expect("remove");
+
+        for (name, lines) in [("notes.txt", 2), ("tracked.txt", 3)] {
+            let DiffOutcome::Diff(d) =
+                git_diff_for_file(root, &root.join(name), DiffBase::Baseline)
+            else {
+                panic!("{name}: a deletion after the mark should be shown");
+            };
+            assert_eq!((d.added, d.removed), (0, lines), "{name}");
+            assert_eq!(d.hunks.len(), 1);
+            assert!(matches!(
+                &d.rows[1],
+                DiffRow::Pair { left: Some(l), right: None } if l.kind == DiffLineKind::Removed
+            ));
+        }
     }
 
     #[test]
