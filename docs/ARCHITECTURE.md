@@ -17,7 +17,7 @@ src/
     file_tree.rs       Tree build, navigation, file create/rename/delete
     lsp.rs             LSP lifecycle, completion, diagnostics, go-to-definition
     search.rs          Find/replace in file, project search (ripgrep; notebooks searched by projected cell text)
-    git_diff.rs        Diff view open/scroll/hunk keys, next/previous change jumps
+    git_diff.rs        Diff view open/scroll/hunk keys, base toggle, mark/clear baseline, next/previous change jumps
     panes.rs           Two-pane split: swap-based focus, split/close/move, layout, divider drag
     notebook_cmds.rs   Notebook commands: next/previous cell, insert cell, toggle code/markdown, clear outputs
     notebook_io.rs     Notebook tabs: save (rebuild + token insertion), watcher reload/adopt/conflict, autosave token sidecar, reopen as raw/notebook
@@ -28,7 +28,8 @@ src/
     overlays.rs        Overlays: command palette, theme browser, help, prompts, etc.
     helpers.rs         UI utilities (centered_rect, label helpers, indent guides, horizontal span clipping)
   keybinds.rs          KeyAction enum, KeyBind, KeyBindings, JSON load/save
-  diff.rs              Unified diff -> side-by-side rows (FileDiff/DiffRow), change-jump helper
+  baseline.rs          Diff baseline: working-tree snapshot commit under refs/worktree/lazyide/baseline (mark/clear/exists)
+  diff.rs              Unified diff -> side-by-side rows (FileDiff/DiffRow), diff vs HEAD or baseline (DiffBase), change-jump helper
   minimap.rs           Minimap math: lines per row, bar width, centered scroll
   notebook.rs          Jupyter .ipynb projection to percent-format cell text, identity tokens, raw-value writer (fixtures in notebook/testdata/)
   types.rs             Focus, PendingAction, PromptMode, CommandAction enums
@@ -180,7 +181,8 @@ Git status is computed by shelling out to `git` (no libgit2 dependency):
 - **File statuses**: `git status --porcelain -z` → NUL-separated parsing for safe handling of paths with spaces/special characters. Statuses propagate up to parent directories (Modified > Added > Untracked priority, matching VS Code behavior).
 - **Line statuses**: `git diff HEAD -- <file>` → unified diff hunk parsing. Falls back to `git status --porcelain` for untracked files (all lines marked Added). Stored per-tab in `Tab.git_line_status`. Notebook tabs get an all-`None` gutter (the diff is of the raw JSON, not the projected cell text); a `.ipynb` opened as raw JSON keeps the normal gutter.
 - **Change summary**: `GitChangeSummary` counts (modified/added/untracked) shown in top bar as `Δ: ~M +A ?U`.
-- **Diff view**: `diff::git_diff_for_file` runs `git diff HEAD -- <file>` (untracked files become all-added) and `parse_unified_diff` pairs removed/added runs into `DiffRow`s; `ui/overlays.rs::render_diff_view` draws them side by side with hunk headers. `app/git_diff.rs` owns the keys (n/p hunks, Enter jumps; on a notebook tab Enter shows a status instead of jumping) and `Alt+N`/`Alt+P` change jumps via `diff::next_change_row` over the gutter statuses.
+- **Diff view**: `diff::git_diff_for_file` takes a `DiffBase`. For `Head` it runs `git diff HEAD -- <file>` (untracked files become all-added) and `parse_unified_diff` pairs removed/added runs into `DiffRow`s; `ui/overlays.rs::render_diff_view` draws them side by side with hunk headers. `app/git_diff.rs` owns the keys (n/p hunks, Enter jumps; on a notebook tab Enter shows a status instead of jumping) and `Alt+N`/`Alt+P` change jumps via `diff::next_change_row` over the gutter statuses.
+- **Diff baseline**: `baseline::mark_baseline` snapshots the working tree into a commit without touching the working tree, the index or the stash: it copies the index to a temporary file in the git directory, runs `git add -A` and `git write-tree` with `GIT_INDEX_FILE` set to the copy, then `git commit-tree` (fixed `lazyide` identity, parent HEAD when there is one) and `git update-ref refs/worktree/lazyide/baseline`. The temporary index is removed on every exit path. The ref is per worktree and keeps the commit safe from `git gc`; it is the only stored state, so a restart finds it again. For `DiffBase::Baseline` the diff is `git diff <ref>:./<file> -- <file>` (blob against working file). `git diff <commit> -- <file>` is not used: it reads the index and shows a file that is still untracked as deleted. A file that is not in the snapshot is all-added, or `DiffOutcome::Ignored` when git ignores it. A snapshot file that is gone from disk is shown with every line removed (`git show` of the blob). `open_diff_view` picks the baseline when the ref exists, unless the user switched to HEAD in this session (`DiffViewState::prefer_head`); the `GitDiff` key inside the view toggles the base. With a baseline the view opens even with no text diff and shows `DiffViewState::notice`. Gutter statuses, tree statuses and the change summary stay against HEAD.
 - **Refresh triggers**: file open, file save, and FS change events. FS refresh uses path-aware event coalescing — only affected tabs recompute line status, with full fallback for `.git/` changes or ambiguous events.
 
 ## Testing

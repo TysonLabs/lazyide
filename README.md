@@ -86,6 +86,12 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **File status** — tree colors files by status (modified, added, untracked) with directory propagation
 - **Branch display** — branch name and change summary in the status bar
 - **Diff view** — side-by-side working tree vs HEAD for the current file, hunk navigation, jump to hunk
+- **Diff baseline** — review only what an agent (or any later step) changed. `F7` (palette: "Git: Mark Diff Baseline") takes a snapshot of the working tree, including uncommitted edits and untracked files. From then on `F5` shows the changes made after the snapshot: edits that were already there are not shown, files created later are shown as new, and files deleted later are shown as removed. Press `F5` inside the diff view to switch between the baseline and HEAD; the header names the active base. `Shift+F7` (palette: "Git: Clear Diff Baseline") removes the baseline.
+  - Marking does not change the working tree, the index or the stash list. The snapshot is a commit under `refs/worktree/lazyide/baseline`, so it stays until you clear it or mark again, also across restarts. Each git worktree has its own baseline.
+  - The snapshot holds files as they are on disk: save first. Git-ignored files are not in it.
+  - With a baseline marked, the diff view also opens for a file with no changes, so that you can switch to HEAD.
+  - Gutter markers, tree colors and the status bar summary always compare with HEAD.
+  - It needs only `git` (2.20 or later), so it works over SSH.
 - **Change navigation** — `Alt+N` / `Alt+P` jump to the next / previous changed region
 
 ### Interface
@@ -168,7 +174,8 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Ctrl+F` | Find in file |
 | `Ctrl+H` | Find and replace |
 | `Ctrl+Shift+F` / `Alt+F` | Search project (ripgrep) |
-| `F5` | Git diff of current file |
+| `F5` | Git diff of current file (inside the diff view: switch between baseline and HEAD) |
+| `F7` / `Shift+F7` | Mark / clear the diff baseline |
 | `Alt+V` / `Alt+S` | Split editor vertically / horizontally |
 | `Alt+W` | Focus other pane |
 | `Alt+M` | Move tab to other pane |

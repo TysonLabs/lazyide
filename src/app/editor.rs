@@ -1027,6 +1027,113 @@ mod tests {
         );
     }
 
+    /// With a baseline marked, the diff view opens against it, the diff key
+    /// inside the view switches base, and the view opens even when the file
+    /// has no changes against the baseline (so HEAD stays reachable).
+    #[test]
+    fn diff_key_toggles_between_baseline_and_head() {
+        use crate::diff::DiffBase;
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let tmp = tempdir().expect("tempdir");
+        let root = tmp.path();
+        if crate::baseline::tests::init_repo(root).is_none() {
+            return; // git not available
+        }
+        let file = root.join("tracked.txt");
+        fs::write(&file, "a\nMINE\nc\n").expect("write");
+        let mut app = new_app(root);
+        app.open_file(file.clone()).expect("open");
+        let f5 = KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE);
+        let screen = |app: &mut App| -> String {
+            use ratatui::Terminal;
+            use ratatui::backend::TestBackend;
+            let mut term = Terminal::new(TestBackend::new(160, 45)).expect("terminal");
+            term.draw(|f| crate::ui::draw(app, f)).expect("draw");
+            let buf = term.backend().buffer();
+            buf.content().iter().map(|c| c.symbol()).collect()
+        };
+
+        // No baseline: the diff is against HEAD and the diff key in the view
+        // has nothing to switch to.
+        app.open_diff_view();
+        assert!(app.diff_view.open);
+        assert_eq!(app.diff_view.base, DiffBase::Head);
+        assert!(!app.diff_view.has_baseline);
+        let shown = screen(&mut app);
+        assert!(shown.contains("Diff vs HEAD: tracked.txt"), "{shown}");
+        assert!(
+            !shown.contains("F5 vs"),
+            "no toggle hint without a baseline"
+        );
+        app.handle_diff_view_key(f5).expect("key");
+        assert_eq!(app.diff_view.base, DiffBase::Head);
+        assert!(app.status.contains("No baseline marked"), "{}", app.status);
+        app.diff_view.open = false;
+
+        app.mark_diff_baseline();
+        assert!(app.status.starts_with("Baseline marked"), "{}", app.status);
+
+        // Nothing changed since the mark: the view opens with a notice.
+        app.open_diff_view();
+        assert!(app.diff_view.open);
+        assert_eq!(app.diff_view.base, DiffBase::Baseline);
+        assert!(app.diff_view.diff.is_empty());
+        assert_eq!(
+            app.diff_view.notice.as_deref(),
+            Some("No changes against baseline")
+        );
+        let shown = screen(&mut app);
+        assert!(shown.contains("Diff vs baseline: tracked.txt"), "{shown}");
+        assert!(shown.contains("F5 vs HEAD"), "{shown}");
+        assert!(shown.contains("No changes against baseline"), "{shown}");
+        // The pre-existing edit is still there against HEAD.
+        app.handle_diff_view_key(f5).expect("key");
+        assert_eq!(app.diff_view.base, DiffBase::Head);
+        assert_eq!(
+            (app.diff_view.diff.added, app.diff_view.diff.removed),
+            (1, 1)
+        );
+        let shown = screen(&mut app);
+        assert!(shown.contains("Diff vs HEAD: tracked.txt"), "{shown}");
+        assert!(shown.contains("F5 vs baseline"), "{shown}");
+        app.handle_diff_view_key(f5).expect("key");
+        assert_eq!(app.diff_view.base, DiffBase::Baseline);
+        app.diff_view.open = false;
+
+        // A change after the mark is the only thing the baseline diff shows.
+        fs::write(&file, "a\nMINE\nc\nAGENT\n").expect("write");
+        app.open_diff_view();
+        assert_eq!(app.diff_view.base, DiffBase::Baseline);
+        assert_eq!(
+            (app.diff_view.diff.added, app.diff_view.diff.removed),
+            (1, 0)
+        );
+        assert!(app.diff_view.notice.is_none());
+        // The switch to HEAD is remembered for the next open.
+        app.handle_diff_view_key(f5).expect("key");
+        app.diff_view.open = false;
+        app.open_diff_view();
+        assert_eq!(app.diff_view.base, DiffBase::Head);
+        assert!(app.diff_view.has_baseline);
+        app.diff_view.open = false;
+
+        // A second app on the same root finds the baseline: it is stored in
+        // the repository, not in the session.
+        let mut restarted = new_app(root);
+        restarted.open_file(file).expect("open");
+        restarted.open_diff_view();
+        assert_eq!(restarted.diff_view.base, DiffBase::Baseline);
+        assert_eq!(restarted.diff_view.diff.added, 1);
+
+        app.clear_diff_baseline();
+        assert_eq!(app.status, "Baseline cleared: diff is against HEAD");
+        app.open_diff_view();
+        assert_eq!(app.diff_view.base, DiffBase::Head);
+        assert!(!app.diff_view.has_baseline);
+        app.clear_diff_baseline();
+        assert_eq!(app.status, "No baseline to clear");
+    }
+
     /// Diff view Enter on a raw tab still jumps to the hunk.
     #[test]
     fn diff_view_enter_jumps_on_raw_tab() {

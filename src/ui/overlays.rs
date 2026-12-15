@@ -391,6 +391,21 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
         ),
         help_keybind_line(
             &[
+                (
+                    &kb.display_for(KeyAction::GitMarkBaseline),
+                    "mark diff baseline",
+                ),
+                (
+                    &kb.display_for(KeyAction::GitClearBaseline),
+                    "clear baseline",
+                ),
+            ],
+            key_s,
+            desc_s,
+            sep_s,
+        ),
+        help_keybind_line(
+            &[
                 (&kb.display_for(KeyAction::NextCell), "next cell"),
                 (&kb.display_for(KeyAction::PrevCell), "prev cell"),
                 (
@@ -779,8 +794,20 @@ pub(crate) fn render_diff_view(app: &mut App, frame: &mut Frame<'_>) {
         .map(|p| relative_path(&app.root, p).display().to_string())
         .unwrap_or_default();
     let d = &app.diff_view.diff;
+    let base = app.diff_view.base;
+    // Offer the base toggle only when there is a baseline to switch to.
+    let toggle = if app.diff_view.has_baseline {
+        format!(
+            "{} vs {} · ",
+            app.keybinds.display_for(KeyAction::GitDiff),
+            base.other().label()
+        )
+    } else {
+        String::new()
+    };
     let title = format!(
-        " Diff vs HEAD: {rel}   +{} -{}   hunk {}/{}   n/p hunks · Enter jump · Esc close ",
+        " Diff vs {}: {rel}   +{} -{}   hunk {}/{}   n/p hunks · Enter jump · {toggle}Esc close ",
+        base.label(),
         d.added,
         d.removed,
         (app.diff_view.hunk_index + 1).min(d.hunks.len()),
@@ -859,7 +886,8 @@ pub(crate) fn render_diff_view(app: &mut App, frame: &mut Frame<'_>) {
     let current_hunk_row = d.hunks.get(app.diff_view.hunk_index).map(|h| h.start_row);
     let mut lines: Vec<Line> = Vec::with_capacity(inner_h);
     if d.rows.is_empty() {
-        lines.push(Line::from(Span::styled("No changes", num_style)));
+        let notice = app.diff_view.notice.as_deref().unwrap_or("No changes");
+        lines.push(Line::from(Span::styled(notice.to_string(), num_style)));
     }
     for (idx, row) in d.rows.iter().enumerate().skip(scroll).take(inner_h) {
         match row {

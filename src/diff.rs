@@ -156,8 +156,9 @@ pub(crate) fn parse_unified_diff(diff: &str) -> FileDiff {
     out
 }
 
-/// A diff where every line of `content` is new (untracked files).
-pub(crate) fn all_added_diff(content: &str) -> FileDiff {
+/// A diff where every line of `content` is new (untracked files, or files
+/// created after the baseline). `note` goes into the hunk header.
+pub(crate) fn all_added_diff(content: &str, note: &str) -> FileDiff {
     let lines: Vec<&str> = content.lines().collect();
     let mut out = FileDiff {
         rows: Vec::with_capacity(lines.len() + 1),
@@ -170,7 +171,7 @@ pub(crate) fn all_added_diff(content: &str) -> FileDiff {
         new_start: 1,
     });
     out.rows.push(DiffRow::Header(format!(
-        "@@ -0,0 +1,{} @@ (untracked)",
+        "@@ -0,0 +1,{} @@ ({note})",
         lines.len()
     )));
     for (i, text) in lines.iter().enumerate() {
@@ -187,6 +188,37 @@ pub(crate) fn all_added_diff(content: &str) -> FileDiff {
     out
 }
 
+/// A diff where every line of `content` is gone (a file deleted after the
+/// baseline).
+fn all_removed_diff(content: &str) -> FileDiff {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut out = FileDiff {
+        rows: Vec::with_capacity(lines.len() + 1),
+        hunks: vec![DiffHunk {
+            start_row: 0,
+            new_start: 1,
+        }],
+        added: 0,
+        removed: lines.len(),
+    };
+    out.rows.push(DiffRow::Header(format!(
+        "@@ -1,{} +0,0 @@ (deleted since baseline)",
+        lines.len()
+    )));
+    for (i, text) in lines.iter().enumerate() {
+        out.rows.push(DiffRow::Pair {
+            left: Some(DiffLine {
+                kind: DiffLineKind::Removed,
+                old_no: Some(i + 1),
+                new_no: None,
+                text: (*text).to_string(),
+            }),
+            right: None,
+        });
+    }
+    out
+}
+
 /// Result of asking git for a file's diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DiffOutcome {
@@ -195,11 +227,142 @@ pub(crate) enum DiffOutcome {
     Binary,
     /// Clean, or git unavailable.
     Clean,
+    /// A git-ignored file that is not in the baseline snapshot: there is
+    /// nothing to compare it with.
+    Ignored,
+}
+
+/// What the diff view compares the working tree with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DiffBase {
+    #[default]
+    Head,
+    /// The snapshot commit marked with `baseline::mark_baseline`.
+    Baseline,
+}
+
+impl DiffBase {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            DiffBase::Head => "HEAD",
+            DiffBase::Baseline => "baseline",
+        }
+    }
+
+    pub(crate) fn other(self) -> DiffBase {
+        match self {
+            DiffBase::Head => DiffBase::Baseline,
+            DiffBase::Baseline => DiffBase::Head,
+        }
+    }
+}
+
+/// Whole-file content as an all-added diff (or binary / empty).
+fn new_file_outcome(file_path: &Path, note: &str) -> DiffOutcome {
+    match std::fs::read_to_string(file_path) {
+        Ok(content) if content.contains('\0') => DiffOutcome::Binary,
+        Ok(content) if !content.is_empty() => DiffOutcome::Diff(all_added_diff(&content, note)),
+        Ok(_) => DiffOutcome::Clean,
+        // Created and removed again: nothing on disk differs from the base.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DiffOutcome::Clean,
+        Err(_) => DiffOutcome::Binary,
+    }
+}
+
+pub(crate) fn git_diff_for_file(root: &Path, file_path: &Path, base: DiffBase) -> DiffOutcome {
+    match base {
+        DiffBase::Head => git_diff_vs_head(root, file_path),
+        DiffBase::Baseline => git_diff_vs_baseline(root, file_path),
+    }
+}
+
+/// Diff of `file_path` against the baseline snapshot. The file is compared
+/// with its blob in the snapshot, not through `git diff <commit>`: that form
+/// reads the index and shows a file that is still untracked as deleted.
+/// A file the snapshot does not hold was created after the mark (all-added),
+/// unless git ignores it.
+fn git_diff_vs_baseline(root: &Path, file_path: &Path) -> DiffOutcome {
+    let rel = file_path.strip_prefix(root).unwrap_or(file_path);
+    // `<rev>:./<path>` is relative to the directory git runs in (`root`).
+    let blob = format!(
+        "{}:./{}",
+        crate::baseline::BASELINE_REF,
+        rel.to_string_lossy().replace('\\', "/")
+    );
+    let git = || {
+        let mut cmd = Command::new("git");
+        cmd.env("LC_ALL", "C")
+            .arg("-C")
+            .arg(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        cmd
+    };
+    let in_baseline = git()
+        .args(["rev-parse", "--verify", "-q"])
+        .arg(&blob)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !in_baseline {
+        // check-ignore: 0 = ignored, 1 = not ignored, anything else = error
+        // (for example a path outside the repository).
+        let ignored = git()
+            .args(["check-ignore", "-q", "--"])
+            .arg(rel)
+            .status()
+            .ok()
+            .and_then(|s| s.code());
+        return match ignored {
+            Some(0) => DiffOutcome::Ignored,
+            Some(1) => new_file_outcome(file_path, "new since baseline"),
+            _ => DiffOutcome::Clean,
+        };
+    }
+    // Deleted after the mark: `git diff <blob> -- <path>` needs the file, so
+    // show the snapshot content as removed.
+    if !file_path.exists() {
+        let Ok(show) = git().arg("show").arg(&blob).output() else {
+            return DiffOutcome::Clean;
+        };
+        if !show.status.success() {
+            return DiffOutcome::Clean;
+        }
+        if show.stdout.contains(&0) {
+            return DiffOutcome::Binary;
+        }
+        let content = String::from_utf8_lossy(&show.stdout);
+        return if content.is_empty() {
+            DiffOutcome::Clean
+        } else {
+            DiffOutcome::Diff(all_removed_diff(&content))
+        };
+    }
+    let output = git()
+        .args(["diff", "--no-color", "--no-ext-diff"])
+        .arg(&blob)
+        .arg("--")
+        .arg(rel)
+        .output();
+    if let Ok(output) = &output
+        && output.status.success()
+        && !output.stdout.is_empty()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let diff = parse_unified_diff(&text);
+        if !diff.is_empty() {
+            return DiffOutcome::Diff(diff);
+        }
+        if text.contains("Binary files") {
+            return DiffOutcome::Binary;
+        }
+    }
+    DiffOutcome::Clean
 }
 
 /// Diff of `file_path` against HEAD. Untracked (or staged-new in an unborn
 /// repository) files come back as all-added.
-pub(crate) fn git_diff_for_file(root: &Path, file_path: &Path) -> DiffOutcome {
+fn git_diff_vs_head(root: &Path, file_path: &Path) -> DiffOutcome {
     let rel = file_path.strip_prefix(root).unwrap_or(file_path);
     let output = Command::new("git")
         .env("LC_ALL", "C")
@@ -237,12 +400,7 @@ pub(crate) fn git_diff_for_file(root: &Path, file_path: &Path) -> DiffOutcome {
     let s = String::from_utf8_lossy(&status.stdout);
     let code = s.trim_start();
     if code.starts_with("??") || code.starts_with('A') {
-        return match std::fs::read_to_string(file_path) {
-            Ok(content) if content.contains('\0') => DiffOutcome::Binary,
-            Ok(content) if !content.is_empty() => DiffOutcome::Diff(all_added_diff(&content)),
-            Ok(_) => DiffOutcome::Clean,
-            Err(_) => DiffOutcome::Binary,
-        };
+        return new_file_outcome(file_path, "untracked");
     }
     DiffOutcome::Clean
 }
@@ -365,7 +523,7 @@ index 1..2 100644
 
     #[test]
     fn all_added_diff_numbers_every_line() {
-        let d = all_added_diff("a\nb\n");
+        let d = all_added_diff("a\nb\n", "untracked");
         assert_eq!(d.added, 2);
         assert_eq!(d.hunks.len(), 1);
         assert_eq!(d.rows.len(), 3);
@@ -380,9 +538,156 @@ index 1..2 100644
 
     #[test]
     fn all_added_diff_of_empty_content_has_no_lines() {
-        let d = all_added_diff("");
+        let d = all_added_diff("", "untracked");
         assert_eq!(d.added, 0);
         assert_eq!(d.rows.len(), 1); // header only; callers treat empty files as clean
+    }
+
+    /// The baseline diff shows only what changed after the mark: edits that
+    /// were already there (tracked or untracked) are not shown, and a file
+    /// created later is all new.
+    #[test]
+    fn baseline_diff_shows_only_changes_after_the_mark() {
+        use crate::baseline::{mark_baseline, tests::init_repo};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        if init_repo(root).is_none() {
+            return;
+        }
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&path, text).expect("write");
+            path
+        };
+        // Uncommitted work that exists before the agent starts.
+        let tracked = write("tracked.txt", "a\nMINE\nc\n");
+        let untracked = write("sub/untracked.txt", "u1\nu2\n");
+        let untouched = write("untouched.txt", "same\n");
+        write(".gitignore", "*.log\n");
+        let ignored = write("build.log", "noise\n");
+        mark_baseline(root).expect("mark");
+
+        let base = DiffBase::Baseline;
+        // Nothing changed since the mark: pre-existing edits and pre-existing
+        // untracked files are clean, though both differ from HEAD.
+        assert_eq!(git_diff_for_file(root, &tracked, base), DiffOutcome::Clean);
+        assert_eq!(
+            git_diff_for_file(root, &untracked, base),
+            DiffOutcome::Clean
+        );
+        assert!(matches!(
+            git_diff_for_file(root, &tracked, DiffBase::Head),
+            DiffOutcome::Diff(_)
+        ));
+        assert!(matches!(
+            git_diff_for_file(root, &untracked, DiffBase::Head),
+            DiffOutcome::Diff(_)
+        ));
+
+        // The agent's changes.
+        write("tracked.txt", "a\nMINE\nc\nAGENT\n");
+        write("sub/untracked.txt", "u1\nAGENT\n");
+        let created = write("created.txt", "one\ntwo\n");
+        // Glob characters in a name (route files such as `[id].tsx`) are
+        // plain path characters here.
+        let bracket = write("app/[id].tsx", "x\n");
+
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &tracked, base) else {
+            panic!("tracked file should differ from the baseline");
+        };
+        assert_eq!((d.added, d.removed), (1, 0), "only the agent's line");
+        let DiffOutcome::Diff(head) = git_diff_for_file(root, &tracked, DiffBase::Head) else {
+            panic!("tracked file should differ from HEAD");
+        };
+        assert_eq!((head.added, head.removed), (2, 1), "both edits vs HEAD");
+
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &untracked, base) else {
+            panic!("untracked file should differ from the baseline");
+        };
+        assert_eq!(
+            (d.added, d.removed),
+            (1, 1),
+            "a modification, not a new file"
+        );
+
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &created, base) else {
+            panic!("a file created after the mark is all new");
+        };
+        assert_eq!((d.added, d.removed), (2, 0));
+        assert!(matches!(&d.rows[0], DiffRow::Header(h) if h.contains("new since baseline")));
+
+        assert_eq!(
+            git_diff_for_file(root, &untouched, base),
+            DiffOutcome::Clean
+        );
+
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &bracket, base) else {
+            panic!("a new file with brackets in its name is all new");
+        };
+        assert_eq!((d.added, d.removed), (1, 0));
+        mark_baseline(root).expect("mark again");
+        assert_eq!(git_diff_for_file(root, &bracket, base), DiffOutcome::Clean);
+        assert_eq!(git_diff_for_file(root, &created, base), DiffOutcome::Clean);
+        write("app/[id].tsx", "x\ny\n");
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &bracket, base) else {
+            panic!("a changed file with brackets in its name should differ");
+        };
+        assert_eq!((d.added, d.removed), (1, 0));
+        assert_eq!(
+            git_diff_for_file(root, &ignored, base),
+            DiffOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn file_created_then_removed_after_baseline_is_clean() {
+        use crate::baseline::{mark_baseline, tests::init_repo};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        if init_repo(root).is_none() {
+            return;
+        }
+        mark_baseline(root).expect("mark");
+        let created = root.join("created-then-removed.txt");
+        std::fs::write(&created, "temporary\n").expect("write");
+        std::fs::remove_file(&created).expect("remove");
+
+        assert_eq!(
+            git_diff_for_file(root, &created, DiffBase::Baseline),
+            DiffOutcome::Clean
+        );
+    }
+
+    /// Same as the HEAD diff does for a deleted tracked file: the deletion is
+    /// shown, not reported as "no changes".
+    #[test]
+    fn file_deleted_after_baseline_shows_every_line_removed() {
+        use crate::baseline::{mark_baseline, tests::init_repo};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        if init_repo(root).is_none() {
+            return;
+        }
+        let untracked = root.join("notes.txt");
+        std::fs::write(&untracked, "one\ntwo\n").expect("write");
+        mark_baseline(root).expect("mark");
+        std::fs::remove_file(&untracked).expect("remove");
+        std::fs::remove_file(root.join("tracked.txt")).expect("remove");
+
+        for (name, lines) in [("notes.txt", 2), ("tracked.txt", 3)] {
+            let DiffOutcome::Diff(d) =
+                git_diff_for_file(root, &root.join(name), DiffBase::Baseline)
+            else {
+                panic!("{name}: a deletion after the mark should be shown");
+            };
+            assert_eq!((d.added, d.removed), (0, lines), "{name}");
+            assert_eq!(d.hunks.len(), 1);
+            assert!(matches!(
+                &d.rows[1],
+                DiffRow::Pair { left: Some(l), right: None } if l.kind == DiffLineKind::Removed
+            ));
+        }
     }
 
     #[test]

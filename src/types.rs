@@ -58,6 +58,8 @@ pub(crate) enum CommandAction {
     Keybinds,
     ToggleWordWrap,
     GitDiff,
+    GitMarkBaseline,
+    GitClearBaseline,
     SplitVertical,
     SplitHorizontal,
     FocusOtherPane,

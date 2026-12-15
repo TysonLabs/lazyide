@@ -33,6 +33,8 @@ pub(crate) enum KeyAction {
     TreeExpandRecursive,
     TreeCollapseRecursive,
     GitDiff,
+    GitMarkBaseline,
+    GitClearBaseline,
     SplitVertical,
     SplitHorizontal,
     FocusOtherPane,
@@ -98,6 +100,8 @@ impl KeyAction {
                 | KeyAction::TreeExpandRecursive
                 | KeyAction::TreeCollapseRecursive
                 | KeyAction::GitDiff
+                | KeyAction::GitMarkBaseline
+                | KeyAction::GitClearBaseline
                 | KeyAction::SplitVertical
                 | KeyAction::SplitHorizontal
                 | KeyAction::FocusOtherPane
@@ -132,6 +136,8 @@ impl KeyAction {
             KeyAction::FindReplace => "Find & Replace",
             KeyAction::SearchFiles => "Search Files",
             KeyAction::GitDiff => "Git Diff",
+            KeyAction::GitMarkBaseline => "Mark Diff Baseline",
+            KeyAction::GitClearBaseline => "Clear Diff Baseline",
             KeyAction::SplitVertical => "Split Vertical",
             KeyAction::SplitHorizontal => "Split Horizontal",
             KeyAction::FocusOtherPane => "Focus Other Pane",
@@ -205,6 +211,8 @@ impl KeyAction {
             KeyAction::TreeExpandRecursive,
             KeyAction::TreeCollapseRecursive,
             KeyAction::GitDiff,
+            KeyAction::GitMarkBaseline,
+            KeyAction::GitClearBaseline,
             KeyAction::SplitVertical,
             KeyAction::SplitHorizontal,
             KeyAction::FocusOtherPane,
@@ -641,6 +649,8 @@ impl KeyBindings {
         bind(KeyAction::TreeExpandRecursive, "shift+right");
         bind(KeyAction::TreeCollapseRecursive, "shift+left");
         bind(KeyAction::GitDiff, "f5");
+        bind(KeyAction::GitMarkBaseline, "f7");
+        bind(KeyAction::GitClearBaseline, "shift+f7");
         bind(KeyAction::SplitVertical, "alt+v");
         bind(KeyAction::SplitHorizontal, "alt+s");
         bind(KeyAction::FocusOtherPane, "alt+w");
