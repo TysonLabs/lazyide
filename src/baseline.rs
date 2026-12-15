@@ -63,13 +63,26 @@ pub(crate) fn baseline_exists(root: &Path) -> bool {
 /// Returns the short commit id.
 pub(crate) fn mark_baseline(root: &Path) -> Result<String, String> {
     let temp_name = format!("lazyide-baseline-{}.index", std::process::id());
+    // GIT_INDEX_FILE is interpreted after `git -C root` changes directory.
+    // Make it absolute so a relative project root is not applied twice.
+    let path_root = if root.is_absolute() {
+        root.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("current directory: {e}"))?
+            .join(root)
+    };
     let paths = run(git(root)
         .args(["rev-parse", "--git-path", "index", "--git-path"])
         .arg(&temp_name))
     .map_err(|_| "not a git repository".to_string())?;
     let mut paths = paths.lines().map(|p| {
         let p = PathBuf::from(p);
-        if p.is_absolute() { p } else { root.join(p) }
+        if p.is_absolute() {
+            p
+        } else {
+            path_root.join(p)
+        }
     });
     let (Some(real_index), Some(temp_path)) = (paths.next(), paths.next()) else {
         return Err("could not locate the git index".to_string());
@@ -235,6 +248,28 @@ pub(crate) mod tests {
         assert_eq!(
             out(root, &["ls-tree", "-r", "--name-only", BASELINE_REF]).trim(),
             "new.txt"
+        );
+    }
+
+    #[test]
+    fn mark_works_with_a_relative_project_root() {
+        let cwd = std::env::current_dir().expect("current directory");
+        let tmp = tempfile::Builder::new()
+            .prefix("lazyide-baseline-relative-")
+            .tempdir_in(&cwd)
+            .expect("tempdir in current directory");
+        let root = PathBuf::from(tmp.path().file_name().expect("tempdir name"));
+        assert!(root.is_relative());
+        if init_repo(&root).is_none() {
+            return;
+        }
+
+        mark_baseline(&root).expect("mark through a relative root");
+
+        assert!(baseline_exists(&root));
+        assert_eq!(
+            out(&root, &["show", &format!("{BASELINE_REF}:tracked.txt")]),
+            "a\nb\nc\n"
         );
     }
 

@@ -232,6 +232,8 @@ fn new_file_outcome(file_path: &Path, note: &str) -> DiffOutcome {
         Ok(content) if content.contains('\0') => DiffOutcome::Binary,
         Ok(content) if !content.is_empty() => DiffOutcome::Diff(all_added_diff(&content, note)),
         Ok(_) => DiffOutcome::Clean,
+        // Created and removed again: nothing on disk differs from the base.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DiffOutcome::Clean,
         Err(_) => DiffOutcome::Binary,
     }
 }
@@ -537,6 +539,9 @@ index 1..2 100644
         write("tracked.txt", "a\nMINE\nc\nAGENT\n");
         write("sub/untracked.txt", "u1\nAGENT\n");
         let created = write("created.txt", "one\ntwo\n");
+        // Glob characters in a name (route files such as `[id].tsx`) are
+        // plain path characters here.
+        let bracket = write("app/[id].tsx", "x\n");
 
         let DiffOutcome::Diff(d) = git_diff_for_file(root, &tracked, base) else {
             panic!("tracked file should differ from the baseline");
@@ -566,9 +571,41 @@ index 1..2 100644
             git_diff_for_file(root, &untouched, base),
             DiffOutcome::Clean
         );
+
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &bracket, base) else {
+            panic!("a new file with brackets in its name is all new");
+        };
+        assert_eq!((d.added, d.removed), (1, 0));
+        mark_baseline(root).expect("mark again");
+        assert_eq!(git_diff_for_file(root, &bracket, base), DiffOutcome::Clean);
+        assert_eq!(git_diff_for_file(root, &created, base), DiffOutcome::Clean);
+        write("app/[id].tsx", "x\ny\n");
+        let DiffOutcome::Diff(d) = git_diff_for_file(root, &bracket, base) else {
+            panic!("a changed file with brackets in its name should differ");
+        };
+        assert_eq!((d.added, d.removed), (1, 0));
         assert_eq!(
             git_diff_for_file(root, &ignored, base),
             DiffOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn file_created_then_removed_after_baseline_is_clean() {
+        use crate::baseline::{mark_baseline, tests::init_repo};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        if init_repo(root).is_none() {
+            return;
+        }
+        mark_baseline(root).expect("mark");
+        let created = root.join("created-then-removed.txt");
+        std::fs::write(&created, "temporary\n").expect("write");
+        std::fs::remove_file(&created).expect("remove");
+
+        assert_eq!(
+            git_diff_for_file(root, &created, DiffBase::Baseline),
+            DiffOutcome::Clean
         );
     }
 
