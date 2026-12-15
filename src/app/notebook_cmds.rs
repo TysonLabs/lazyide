@@ -616,6 +616,8 @@ mod tests {
             C::Keybinds,
             C::ToggleWordWrap,
             C::GitDiff,
+            C::GitMarkBaseline,
+            C::GitClearBaseline,
             C::SplitVertical,
             C::SplitHorizontal,
             C::FocusOtherPane,

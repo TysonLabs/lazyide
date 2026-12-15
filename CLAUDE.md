@@ -30,7 +30,7 @@ The app is now modular (library + thin binary launcher):
   - `editor.rs` (editor ops, file open/save/close, clipboard, paging/selection helpers)
   - `file_tree.rs` (tree build/navigation/context actions)
   - `search.rs` (find/replace/project search)
-  - `git_diff.rs` (diff view keys, next/previous change jumps)
+  - `git_diff.rs` (diff view keys, base toggle HEAD/baseline, mark/clear baseline, next/previous change jumps)
   - `panes.rs` (two-pane split: focus swap, split/close/move tab, layout, divider drag)
   - `notebook_cmds.rs` (notebook commands: cell navigation/insert, toggle code/markdown, clear outputs)
   - `lsp.rs` (LSP lifecycle, diagnostics, completion, definition handling)
@@ -40,6 +40,7 @@ The app is now modular (library + thin binary launcher):
 - Shared domain/util modules:
   - `src/types.rs`, `src/tab.rs`, `src/tree_item.rs`
   - `src/theme.rs`, `src/syntax.rs`, `src/persistence.rs`, `src/lsp_client.rs`, `src/keybinds.rs`, `src/diff.rs`, `src/minimap.rs`, `src/util.rs`
+  - `src/baseline.rs` — diff baseline: snapshot commit of the working tree under `refs/worktree/lazyide/baseline` (built through a temporary index), so F5 can show only what changed after the mark
   - `src/notebook.rs` — pure Jupyter `.ipynb` projection: notebook JSON <-> percent-format cell text with identity tokens; saves splice only changed cells into the original JSON (raw values, never re-serialized). Design: `docs/notebooks-design.md`
 
 Core model remains the same:

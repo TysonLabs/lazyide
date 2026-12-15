@@ -4,44 +4,123 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, Mous
 use ratatui_textarea::CursorMove;
 
 use super::App;
-use crate::diff::{DiffOutcome, git_diff_for_file, next_change_row};
+use crate::baseline::{baseline_exists, clear_baseline, mark_baseline};
+use crate::diff::{DiffBase, DiffOutcome, FileDiff, git_diff_for_file, next_change_row};
+use crate::keybinds::{KeyAction, KeyScope};
 use crate::util::{inside, relative_path, to_u16_saturating};
 
 impl App {
-    /// Open the side-by-side diff of the active file against HEAD.
+    /// Open the side-by-side diff of the active file. The base is the
+    /// baseline snapshot when one is marked (unless the user switched this
+    /// session to HEAD), else HEAD.
     pub(crate) fn open_diff_view(&mut self) {
+        let has_baseline = baseline_exists(&self.root);
+        let base = if has_baseline && !self.diff_view.prefer_head {
+            DiffBase::Baseline
+        } else {
+            DiffBase::Head
+        };
+        self.load_diff_view(base, has_baseline);
+    }
+
+    /// Switch the open diff view between HEAD and the baseline.
+    fn toggle_diff_base(&mut self) {
+        if !baseline_exists(&self.root) {
+            let mark_key = self.keybinds.display_for(KeyAction::GitMarkBaseline);
+            self.set_status(format!("No baseline marked ({mark_key} marks one)"));
+            return;
+        }
+        let base = self.diff_view.base.other();
+        self.diff_view.prefer_head = base == DiffBase::Head;
+        self.load_diff_view(base, true);
+    }
+
+    /// Load the active file's diff against `base` into the view. Without a
+    /// baseline, a file with no text diff only sets the status. With one, the
+    /// view opens anyway and shows a notice, so the base can still be
+    /// switched from inside it.
+    fn load_diff_view(&mut self, base: DiffBase, has_baseline: bool) {
         let Some(path) = self.open_path().cloned() else {
             self.set_status("No file open to diff");
             return;
         };
-        let diff = match git_diff_for_file(&self.root, &path) {
-            DiffOutcome::Diff(d) => d,
-            DiffOutcome::Binary => {
-                self.set_status("Binary file changed; no text diff to show");
-                return;
-            }
-            DiffOutcome::Clean => {
-                self.set_status("No changes against HEAD");
-                return;
-            }
+        let (diff, notice) = match git_diff_for_file(&self.root, &path, base) {
+            DiffOutcome::Diff(d) => (d, None),
+            DiffOutcome::Binary => (
+                FileDiff::default(),
+                Some("Binary file changed; no text diff to show".to_string()),
+            ),
+            DiffOutcome::Ignored => (
+                FileDiff::default(),
+                Some("Ignored file: not part of the baseline".to_string()),
+            ),
+            DiffOutcome::Clean => (
+                FileDiff::default(),
+                Some(format!("No changes against {}", base.label())),
+            ),
         };
-        let rel = relative_path(&self.root, &path).display().to_string();
-        let note = if self.is_dirty() {
-            "  (unsaved edits not included)"
+        if let Some(notice) = &notice {
+            self.set_status(notice.clone());
+            if !has_baseline {
+                return;
+            }
         } else {
-            ""
-        };
-        self.set_status(format!(
-            "Diff {rel}: +{} -{} in {} hunk(s){note}",
-            diff.added,
-            diff.removed,
-            diff.hunks.len()
-        ));
+            let rel = relative_path(&self.root, &path).display().to_string();
+            let note = if self.is_dirty() {
+                "  (unsaved edits not included)"
+            } else {
+                ""
+            };
+            let vs = match base {
+                DiffBase::Head => "",
+                DiffBase::Baseline => " vs baseline",
+            };
+            self.set_status(format!(
+                "Diff {rel}{vs}: +{} -{} in {} hunk(s){note}",
+                diff.added,
+                diff.removed,
+                diff.hunks.len()
+            ));
+        }
         self.diff_view.path = Some(path);
         self.diff_view.diff = diff;
+        self.diff_view.base = base;
+        self.diff_view.has_baseline = has_baseline;
+        self.diff_view.notice = notice;
         self.diff_view.scroll = 0;
         self.diff_view.hunk_index = 0;
         self.diff_view.open = true;
+    }
+
+    /// Snapshot the working tree as the diff baseline (for example, right
+    /// before an agent run). Files on disk are captured, not editor buffers.
+    pub(crate) fn mark_diff_baseline(&mut self) {
+        match mark_baseline(&self.root) {
+            Ok(sha) => {
+                self.diff_view.prefer_head = false;
+                let diff_key = self.keybinds.display_for(KeyAction::GitDiff);
+                let note = if self.any_tab_dirty() {
+                    "  (unsaved edits not included)"
+                } else {
+                    ""
+                };
+                self.set_status(format!(
+                    "Baseline marked ({sha}): {diff_key} now shows changes made after this point{note}"
+                ));
+            }
+            Err(e) => self.set_status(format!("Mark baseline failed: {e}")),
+        }
+    }
+
+    pub(crate) fn clear_diff_baseline(&mut self) {
+        match clear_baseline(&self.root) {
+            Ok(true) => {
+                self.diff_view.prefer_head = false;
+                self.set_status("Baseline cleared: diff is against HEAD");
+            }
+            Ok(false) => self.set_status("No baseline to clear"),
+            Err(e) => self.set_status(format!("Clear baseline failed: {e}")),
+        }
     }
 
     fn diff_view_page(&self) -> usize {
@@ -83,6 +162,11 @@ impl App {
     }
 
     pub(crate) fn handle_diff_view_key(&mut self, key: KeyEvent) -> io::Result<()> {
+        // The diff key, pressed inside the view, switches the base.
+        if self.keybinds.lookup(&key, KeyScope::Global) == Some(KeyAction::GitDiff) {
+            self.toggle_diff_base();
+            return Ok(());
+        }
         let max = self.diff_view_max_scroll();
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {

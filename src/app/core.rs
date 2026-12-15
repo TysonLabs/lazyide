@@ -523,6 +523,8 @@ impl App {
             CommandAction::Keybinds,
             CommandAction::ToggleWordWrap,
             CommandAction::GitDiff,
+            CommandAction::GitMarkBaseline,
+            CommandAction::GitClearBaseline,
             CommandAction::SplitVertical,
             CommandAction::SplitHorizontal,
             CommandAction::FocusOtherPane,
@@ -631,6 +633,8 @@ impl App {
             }
             CommandAction::ToggleWordWrap => self.toggle_word_wrap(),
             CommandAction::GitDiff => self.open_diff_view(),
+            CommandAction::GitMarkBaseline => self.mark_diff_baseline(),
+            CommandAction::GitClearBaseline => self.clear_diff_baseline(),
             CommandAction::SplitVertical => self.split_pane(SplitDirection::Vertical),
             CommandAction::SplitHorizontal => self.split_pane(SplitDirection::Horizontal),
             CommandAction::FocusOtherPane => self.focus_other_pane(),

@@ -66,6 +66,16 @@ pub(crate) struct DiffViewState {
     pub(crate) open: bool,
     pub(crate) path: Option<PathBuf>,
     pub(crate) diff: crate::diff::FileDiff,
+    /// What `diff` was computed against.
+    pub(crate) base: crate::diff::DiffBase,
+    /// A baseline was marked when the view was loaded: the header then
+    /// offers the base toggle.
+    pub(crate) has_baseline: bool,
+    /// The user switched to HEAD while a baseline is marked. A marked
+    /// baseline is otherwise the default base.
+    pub(crate) prefer_head: bool,
+    /// Shown in place of the rows when there is no text diff.
+    pub(crate) notice: Option<String>,
     pub(crate) scroll: usize,
     pub(crate) hunk_index: usize,
     pub(crate) rect: Rect,

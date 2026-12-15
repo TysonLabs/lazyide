@@ -497,6 +497,8 @@ impl App {
                 self.open_project_search_prompt();
             }
             KeyAction::GitDiff => self.open_diff_view(),
+            KeyAction::GitMarkBaseline => self.mark_diff_baseline(),
+            KeyAction::GitClearBaseline => self.clear_diff_baseline(),
             KeyAction::SplitVertical => self.split_pane(SplitDirection::Vertical),
             KeyAction::SplitHorizontal => self.split_pane(SplitDirection::Horizontal),
             KeyAction::FocusOtherPane => self.focus_other_pane(),
