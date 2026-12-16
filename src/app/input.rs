@@ -121,8 +121,11 @@ impl App {
             self.minimap_dragging = false;
         }
         if self.help_open {
-            if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-                self.help_open = false;
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.help_open = false,
+                MouseEventKind::ScrollDown => self.scroll_help(3),
+                MouseEventKind::ScrollUp => self.scroll_help(-3),
+                _ => {}
             }
             return Ok(());
         }

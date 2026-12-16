@@ -7,7 +7,8 @@ edition = "2024"
 arboard = "3.4"
 include_dir = "0.7.4"
 notify = "6"
-ratatui = "0.30"
+# unstable-rendered-line-info: Paragraph::line_count, to scroll the wrapped help text.
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 ratatui-textarea = { version = "0.8", features = ["search"] }

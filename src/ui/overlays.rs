@@ -2,14 +2,16 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{
+    List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
+};
 
 use crate::app::App;
 use crate::keybinds::KeyAction;
 use crate::types::PendingAction;
 use crate::util::{
     command_action_label, context_actions, context_label, editor_context_actions,
-    editor_context_label, primary_mod_label, relative_path,
+    editor_context_label, primary_mod_label, relative_path, to_u16_saturating,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -110,7 +112,10 @@ pub(crate) fn render_file_picker(app: &mut App, frame: &mut Frame<'_>) {
     app.file_picker_rect = area;
     clear_with_shadow(frame, area, &theme);
     let block = themed_block(&theme)
-        .title(format!("Quick Open ({}+P)", primary_mod_label()))
+        .title(format!(
+            "Quick Open ({})",
+            app.keybinds.display_for(KeyAction::QuickOpen)
+        ))
         .style(Style::default().fg(theme.fg).bg(theme.bg_alt));
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -630,15 +635,33 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
         Line::from(""),
     ];
 
+    let block = themed_block(theme)
+        .title(" Help (↑/↓ scroll, Esc close) ")
+        .style(Style::default().bg(theme.bg_alt));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
     let paragraph = Paragraph::new(lines)
         .wrap(Wrap { trim: true })
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            themed_block(theme)
-                .title(" Help ")
-                .style(Style::default().bg(theme.bg_alt)),
+        .style(Style::default().fg(theme.fg).bg(theme.bg_alt));
+    // Scroll by wrapped lines, and never past the point where the last line
+    // sits on the bottom row.
+    let total = paragraph.line_count(inner.width);
+    let max_scroll = to_u16_saturating(total.saturating_sub(usize::from(inner.height)));
+    let scroll = app.help_scroll.min(max_scroll);
+    frame.render_widget(paragraph.scroll((scroll, 0)), inner);
+    if max_scroll > 0 {
+        let mut bar = ScrollbarState::new(usize::from(max_scroll) + 1).position(scroll.into());
+        frame.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_style(Style::default().fg(theme.border))
+                .thumb_style(Style::default().fg(theme.accent)),
+            Rect::new(inner.x, inner.y, inner.width + 1, inner.height),
+            &mut bar,
         );
-    frame.render_widget(paragraph, area);
+    }
+    app.help_scroll = scroll;
 }
 
 pub(crate) fn render_context_menu(app: &mut App, frame: &mut Frame<'_>) {
@@ -1183,6 +1206,104 @@ mod tests {
         let first = crate::util::command_action_label(app.menu_results[0]);
         let y = usize::from(app.menu_rect.y + 2);
         assert!(rows[y].contains(first), "{}", rows[y]);
+    }
+
+    /// On a short terminal the help text scrolls: the first Down moves the
+    /// view, End shows the last line, and scrolling stops there.
+    #[test]
+    fn help_scrolls_on_a_short_terminal() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        let press = |app: &mut App, code| {
+            app.handle_help_key(KeyEvent::new(code, KeyModifiers::NONE))
+                .expect("key");
+        };
+        let last = "expand/collapse all folders";
+        let has = |rows: &[String], text: &str| rows.iter().any(|r| r.contains(text));
+        app.open_help();
+        let top = screen(&mut app, 24);
+        assert!(has(&top, "Keyboard") && !has(&top, last));
+
+        press(&mut app, KeyCode::Down);
+        let one_down = screen(&mut app, 24);
+        assert_ne!(top, one_down, "the first Down moves the view");
+        assert!(!has(&one_down, "Keyboard"));
+
+        press(&mut app, KeyCode::End);
+        let end = screen(&mut app, 24);
+        assert!(has(&end, last));
+        for _ in 0..50 {
+            press(&mut app, KeyCode::PageDown);
+        }
+        assert_eq!(end, screen(&mut app, 24), "no scrolling past the end");
+
+        press(&mut app, KeyCode::Home);
+        assert_eq!(top, screen(&mut app, 24));
+
+        // A taller terminal after scrolling: the text fits, so it shows
+        // from the top with no blank window.
+        press(&mut app, KeyCode::End);
+        let tall = screen(&mut app, 90);
+        assert_eq!(app.help_scroll, 0);
+        assert!(has(&tall, "Keyboard") && has(&tall, last));
+
+        // Reopening starts at the top again.
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.help_open);
+        app.open_help();
+        assert_eq!(top, screen(&mut app, 24));
+    }
+
+    /// Input queued behind the key that opens help is handled before the next
+    /// draw, so it must not be clamped by the initial, unmeasured range.
+    #[test]
+    fn help_accepts_scroll_before_its_first_draw() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.open_help();
+        app.handle_help_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE))
+            .expect("key");
+
+        let end = screen(&mut app, 24);
+        assert!(
+            end.iter()
+                .any(|row| row.contains("expand/collapse all folders"))
+        );
+        assert!(app.help_scroll > 0 && app.help_scroll < u16::MAX);
+    }
+
+    /// When the help text fits, nothing scrolls.
+    #[test]
+    fn help_that_fits_does_not_scroll() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.open_help();
+        let before = screen(&mut app, 90);
+        assert!(
+            before
+                .iter()
+                .any(|r| r.contains("expand/collapse all folders"))
+        );
+        app.handle_help_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(before, screen(&mut app, 90));
+        assert_eq!(app.help_scroll, 0);
+    }
+
+    /// The Quick Open title names the key that opens it.
+    #[test]
+    fn quick_open_title_shows_its_key() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.file_picker_open = true;
+        let key = app
+            .keybinds
+            .display_for(crate::keybinds::KeyAction::QuickOpen);
+        assert!(!key.is_empty());
+        let rows = screen(&mut app, 24);
+        let title = format!("Quick Open ({key})");
+        assert!(rows.iter().any(|r| r.contains(&title)), "{title}");
     }
 
     /// Quick Open keeps the file name of a path that is wider than the list.
