@@ -77,6 +77,8 @@ pub(crate) fn command_action_label(action: CommandAction) -> &'static str {
         CommandAction::MoveTabToOtherPane => "Move Tab to Other Pane",
         CommandAction::ClosePane => "Close Pane",
         CommandAction::ToggleMinimap => "Toggle Minimap",
+        CommandAction::ToggleProjectPath => "Toggle Project Name",
+        CommandAction::ToggleStatusBar => "Toggle Status Bar",
         CommandAction::NotebookNextCell => "Notebook: Next cell",
         CommandAction::NotebookPrevCell => "Notebook: Previous cell",
         CommandAction::NotebookInsertCellBelow => "Notebook: Insert cell below",

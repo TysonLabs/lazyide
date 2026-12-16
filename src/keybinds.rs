@@ -41,6 +41,8 @@ pub(crate) enum KeyAction {
     MoveTabToOtherPane,
     ClosePane,
     ToggleMinimap,
+    ToggleProjectPath,
+    ToggleStatusBar,
     // Editor
     GoToDefinition,
     FoldToggle,
@@ -108,6 +110,8 @@ impl KeyAction {
                 | KeyAction::MoveTabToOtherPane
                 | KeyAction::ClosePane
                 | KeyAction::ToggleMinimap
+                | KeyAction::ToggleProjectPath
+                | KeyAction::ToggleStatusBar
         )
     }
 
@@ -144,6 +148,8 @@ impl KeyAction {
             KeyAction::MoveTabToOtherPane => "Move Tab to Other Pane",
             KeyAction::ClosePane => "Close Pane",
             KeyAction::ToggleMinimap => "Toggle Minimap",
+            KeyAction::ToggleProjectPath => "Toggle Project Name",
+            KeyAction::ToggleStatusBar => "Toggle Status Bar",
             KeyAction::GitNextChange => "Next Change",
             KeyAction::GitPrevChange => "Previous Change",
             KeyAction::GoToLine => "Go to Line",
@@ -219,6 +225,8 @@ impl KeyAction {
             KeyAction::MoveTabToOtherPane,
             KeyAction::ClosePane,
             KeyAction::ToggleMinimap,
+            KeyAction::ToggleProjectPath,
+            KeyAction::ToggleStatusBar,
             KeyAction::GoToDefinition,
             KeyAction::FoldToggle,
             KeyAction::FoldAllToggle,
@@ -657,6 +665,8 @@ impl KeyBindings {
         bind(KeyAction::MoveTabToOtherPane, "alt+m");
         bind(KeyAction::ClosePane, "alt+x");
         bind(KeyAction::ToggleMinimap, "alt+i");
+        bind(KeyAction::ToggleProjectPath, "alt+r");
+        bind(KeyAction::ToggleStatusBar, "alt+b");
 
         // Editor
         bind(KeyAction::GitNextChange, "alt+n");

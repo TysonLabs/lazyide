@@ -1,0 +1,33 @@
+{
+  "name": "Adwaita Dark",
+  "type": "dark",
+  "author": "Mofiqul Islam <mofi0islam@gmail.com>",
+  "source": "Ported from themes_new/adwaita-dark.toml (Helix theme)",
+  "colors": {
+    "background": "#1D1D1D",
+    "backgroundAlt": "#303030",
+    "foreground": "#DEDDDA",
+    "foregroundMuted": "#5E5C64",
+    "border": "#4F4F4F",
+    "accent": "#FFA348",
+    "accentSecondary": "#62A0EA",
+    "selection": "#193D66",
+    "yellow": "#F8E45C",
+    "purple": "#C061CB",
+    "cyan": "#62A0EA",
+    "green": "#33B2A4",
+    "red": "#F66151"
+  },
+  "syntax": {
+    "comment": "#5E5C64",
+    "string": "#5BC8AF",
+    "number": "#33B2A4",
+    "tag": "#5BC8AF",
+    "attribute": "#E66100"
+  },
+  "terminal": {
+    "red": "#F66151",
+    "green": "#33B2A4",
+    "yellow": "#FF7800"
+  }
+}

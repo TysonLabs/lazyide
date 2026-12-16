@@ -95,6 +95,45 @@ pub(crate) fn tab_syntax_lang(path: &Path, notebook: Option<&NotebookDoc>) -> Sy
 }
 
 impl Tab {
+    pub(crate) fn file_format(&self) -> &'static str {
+        if self.is_notebook() {
+            return "Jupyter Notebook";
+        }
+        let ext = self
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "rs" => "Rust",
+            "py" | "pyi" => "Python",
+            "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+            "ts" | "tsx" | "mts" | "cts" => "TypeScript",
+            "md" | "markdown" => "Markdown",
+            "json" | "jsonc" | "ipynb" => "JSON",
+            "toml" => "TOML",
+            "yaml" | "yml" => "YAML",
+            "html" | "htm" | "xhtml" => "HTML",
+            "xml" | "svg" => "XML",
+            "css" => "CSS",
+            "scss" | "sass" => "Sass",
+            "less" => "Less",
+            "vue" => "Vue",
+            "svelte" => "Svelte",
+            "astro" => "Astro",
+            "go" => "Go",
+            "php" | "phtml" => "PHP",
+            "sh" | "bash" | "zsh" | "fish" | "ksh" => "Shell",
+            "c" | "h" => "C",
+            "cpp" | "cc" | "cxx" | "hpp" => "C++",
+            "java" => "Java",
+            "rb" => "Ruby",
+            "sql" => "SQL",
+            _ => "Plain Text",
+        }
+    }
+
     pub(crate) fn is_notebook(&self) -> bool {
         self.notebook.is_some()
     }

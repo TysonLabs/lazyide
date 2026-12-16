@@ -367,6 +367,24 @@ mod theme_and_persistence_tests {
     use std::path::PathBuf;
 
     #[test]
+    fn adwaita_dark_port_is_embedded_and_preserves_source_palette() {
+        let file = EMBEDDED_THEMES
+            .get_file("adwaita-dark.json")
+            .expect("embedded Adwaita theme");
+        let tf: ThemeFile = serde_json::from_slice(file.contents()).expect("valid port");
+        assert_eq!(tf.name, "Adwaita Dark");
+        assert_eq!(tf.colors.background, "#1D1D1D");
+        assert_eq!(tf.colors.foreground, "#DEDDDA");
+        assert_eq!(tf.colors.selection, "#193D66");
+        assert_eq!(tf.colors.accent, "#FFA348");
+        let theme = theme_from_file(tf);
+        assert_eq!(theme.syntax_string, color_from_hex("#5BC8AF", Color::Reset));
+        assert_eq!(theme.syntax_number, color_from_hex("#33B2A4", Color::Reset));
+        assert_eq!(theme.comment, color_from_hex("#5E5C64", Color::Reset));
+        assert!(load_themes().iter().any(|t| t.name == "Adwaita Dark"));
+    }
+
+    #[test]
     fn test_theme_file_deserialize_all_fields() {
         let json = r##"{"name":"Test Theme","type":"dark","colors":{"background":"#1a1b26","backgroundAlt":"#16161e","foreground":"#a9b1d6","foregroundMuted":"#565f89","border":"#414868","accent":"#7aa2f7","selection":"#364a82"}}"##;
         let tf: ThemeFile = serde_json::from_str(json).unwrap();
@@ -406,12 +424,18 @@ mod theme_and_persistence_tests {
             files_pane_width: Some(30),
             word_wrap: Some(true),
             minimap: None,
+            project_path_visible: Some(false),
+            status_bar_visible: Some(false),
+            editor_gutter_width: Some(8),
         };
         let json = serde_json::to_string(&state).unwrap();
         let de: PersistedState = serde_json::from_str(&json).unwrap();
         assert_eq!(de.theme_name, "Dracula");
         assert_eq!(de.files_pane_width, Some(30));
         assert_eq!(de.word_wrap, Some(true));
+        assert_eq!(de.project_path_visible, Some(false));
+        assert_eq!(de.status_bar_visible, Some(false));
+        assert_eq!(de.editor_gutter_width, Some(8));
     }
 
     #[test]
@@ -421,6 +445,9 @@ mod theme_and_persistence_tests {
             files_pane_width: None,
             word_wrap: None,
             minimap: None,
+            project_path_visible: None,
+            status_bar_visible: None,
+            editor_gutter_width: None,
         };
         let json = serde_json::to_string(&state).unwrap();
         let de: PersistedState = serde_json::from_str(&json).unwrap();
@@ -433,6 +460,9 @@ mod theme_and_persistence_tests {
     fn test_persisted_state_missing_optional_defaults() {
         let de: PersistedState = serde_json::from_str(r##"{"theme_name":"Monokai Pro"}"##).unwrap();
         assert_eq!(de.theme_name, "Monokai Pro");
+        assert_eq!(de.project_path_visible, None);
+        assert_eq!(de.status_bar_visible, None);
+        assert_eq!(de.editor_gutter_width, None);
         assert_eq!(de.files_pane_width, None);
         assert_eq!(de.word_wrap, None);
     }

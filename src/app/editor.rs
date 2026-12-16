@@ -626,7 +626,7 @@ impl App {
             return;
         };
         let (cursor_row, cursor_col) = tab.editor.cursor();
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             if let Some(tab) = self.active_tab_mut() {
                 tab.editor_scroll_row = 0;
@@ -662,7 +662,7 @@ impl App {
         let content_width = self
             .editor_inner_rect()
             .width
-            .saturating_sub(Self::EDITOR_GUTTER_WIDTH) as usize;
+            .saturating_sub(self.editor_gutter_width()) as usize;
         if content_width == 0 {
             return;
         }
@@ -695,7 +695,7 @@ impl App {
     /// viewport. This prevents `sync_editor_scroll_guess` from snapping
     /// the viewport back to the old cursor position on the next action.
     pub(crate) fn clamp_cursor_to_viewport(&mut self) {
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -740,7 +740,7 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -857,7 +857,7 @@ impl App {
             .get(visible_idx)
             .copied()
             .unwrap_or(seg_start);
-        let text_x = inner_x.saturating_sub(Self::EDITOR_GUTTER_WIDTH as usize);
+        let text_x = inner_x.saturating_sub(usize::from(self.editor_gutter_width()));
         let max_col = lines[row].chars().count();
         // text_x is in screen columns; map to char index within the segment
         // by walking chars and accumulating display width.
@@ -957,7 +957,11 @@ impl App {
 
     pub(crate) fn gutter_row_from_mouse(&self, y: u16) -> Option<usize> {
         let tab = self.active_tab()?;
-        let inner_y = y.saturating_sub(self.editor_rect.y.saturating_add(1)) as usize;
+        let inner = self.editor_inner_rect();
+        if y < inner.y || y >= inner.bottom() {
+            return None;
+        }
+        let inner_y = usize::from(y - inner.y);
         let visible_idx = tab.editor_scroll_row + inner_y;
         tab.visible_rows_map.get(visible_idx).copied()
     }
@@ -990,6 +994,111 @@ mod tests {
 
     fn new_app(root: &std::path::Path) -> App {
         App::new(root.to_path_buf()).expect("app should initialize")
+    }
+
+    fn fold_navigation_app(lines: &[&str], word_wrap: bool) -> (tempfile::TempDir, App) {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("fold_navigation.rs");
+        fs::write(&path, lines.join("\n")).expect("write");
+        let mut app = new_app(dir.path());
+        app.open_file(path).expect("open");
+        app.focus = Focus::Editor;
+        app.word_wrap = word_wrap;
+        app.minimap_enabled = false;
+        app.editor_gutter_width = App::DEFAULT_EDITOR_GUTTER_WIDTH;
+        app.editor_rect = ratatui::layout::Rect::new(0, 0, 120, 20);
+        app.rebuild_visible_rows();
+        (dir, app)
+    }
+
+    fn press_arrow(app: &mut App, code: KeyCode) {
+        app.handle_key(KeyEvent::new(
+            code,
+            ratatui::crossterm::event::KeyModifiers::NONE,
+        ))
+        .expect("arrow navigation");
+    }
+
+    #[test]
+    fn arrows_skip_folded_lines_in_one_press_with_and_without_wrap() {
+        for word_wrap in [false, true] {
+            let (_dir, mut app) = fold_navigation_app(
+                &[
+                    "fn main() {",
+                    "    first();",
+                    "    second();",
+                    "}",
+                    "after();",
+                ],
+                word_wrap,
+            );
+            let original = app.active_tab().expect("tab").editor.lines().to_vec();
+            app.toggle_fold_at_row(0);
+            app.active_tab_mut()
+                .expect("tab")
+                .editor
+                .move_cursor(ratatui_textarea::CursorMove::Jump(0, 4));
+            press_arrow(&mut app, KeyCode::Down);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor(), (4, 4));
+            press_arrow(&mut app, KeyCode::Up);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor(), (0, 4));
+            press_arrow(&mut app, KeyCode::Up);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor(), (0, 4));
+            let tab = app.active_tab().expect("tab");
+            assert_eq!(tab.editor.lines(), original);
+            assert!(!tab.dirty);
+            assert!(tab.folded_starts.contains(&0));
+            app.toggle_fold_at_row(0);
+            press_arrow(&mut app, KeyCode::Down);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor().0, 1);
+        }
+    }
+
+    #[test]
+    fn arrows_skip_nested_and_adjacent_folded_blocks() {
+        let (_dir, mut app) = fold_navigation_app(
+            &[
+                "fn first() {",
+                "    if true {",
+                "        work();",
+                "    }",
+                "}",
+                "fn second() {",
+                "    work();",
+                "}",
+                "after();",
+            ],
+            false,
+        );
+        for row in [1, 0, 5] {
+            app.toggle_fold_at_row(row);
+        }
+        for row in [5, 8] {
+            press_arrow(&mut app, KeyCode::Down);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor().0, row);
+        }
+        for row in [5, 0] {
+            press_arrow(&mut app, KeyCode::Up);
+            assert_eq!(app.active_tab().expect("tab").editor.cursor().0, row);
+        }
+    }
+
+    #[test]
+    fn arrows_stay_on_header_for_fold_at_eof_and_clamp_column_after_fold() {
+        let (_dir, mut app) = fold_navigation_app(&["fn main() {", "    work();", "}"], false);
+        app.toggle_fold_at_row(0);
+        press_arrow(&mut app, KeyCode::Down);
+        assert_eq!(app.active_tab().expect("tab").editor.cursor().0, 0);
+        let (_dir, mut app) = fold_navigation_app(&["fn main() {", "    work();", "}", "x"], false);
+        app.toggle_fold_at_row(0);
+        app.active_tab_mut()
+            .expect("tab")
+            .editor
+            .move_cursor(ratatui_textarea::CursorMove::Jump(0, 8));
+        press_arrow(&mut app, KeyCode::Down);
+        assert_eq!(app.active_tab().expect("tab").editor.cursor(), (3, 1));
+        press_arrow(&mut app, KeyCode::Down);
+        assert_eq!(app.active_tab().expect("tab").editor.cursor(), (3, 1));
     }
 
     /// Raw tabs (incl. a `.ipynb` that is not a notebook tab) keep the

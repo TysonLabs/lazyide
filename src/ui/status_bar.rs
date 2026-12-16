@@ -9,7 +9,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::Paragraph;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::App;
@@ -25,7 +25,7 @@ pub(crate) const STATUS_MESSAGE_TTL: Duration = Duration::from_secs(5);
 
 pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let theme = app.active_theme();
-    let inner_w = area.width.saturating_sub(2) as usize;
+    let inner_w = usize::from(area.width);
 
     // Left: mode chip + git branch + change summary
     let mut left: Vec<Span> = Vec::new();
@@ -66,6 +66,10 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
             format!("Ln {}, Col {}", row + 1, col + 1),
             Style::default().fg(theme.fg),
         ));
+        right.push(Span::styled(
+            format!("  {}", tab.file_format()),
+            Style::default().fg(theme.fg_muted),
+        ));
         let errors = tab
             .diagnostics
             .iter()
@@ -93,10 +97,9 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
             right.push(Span::styled("  Wrap", Style::default().fg(theme.fg_muted)));
         }
     }
-    right.push(Span::raw(" "));
-
-    // Center: whatever fits between the two sides
     let left_w: usize = left.iter().map(|s| s.content.as_ref().width()).sum();
+    // Center: whatever fits between the two sides. Project identity lives in
+    // the Files header, leaving this row for editing information.
     let right_w: usize = right.iter().map(|s| s.content.as_ref().width()).sum();
     // Shrink the gaps before clipping the right segment on narrow terminals.
     let fixed_w = left_w + right_w;
@@ -120,14 +123,8 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
     spans.push(Span::raw(" ".repeat(pad_right + gap)));
     spans.extend(right);
 
-    let bar = Paragraph::new(Line::from(spans))
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme.border)),
-        );
+    let bar =
+        Paragraph::new(Line::from(spans)).style(Style::default().fg(theme.fg).bg(theme.bg_alt));
     frame.render_widget(bar, area);
 }
 

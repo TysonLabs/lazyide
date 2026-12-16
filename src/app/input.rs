@@ -117,8 +117,14 @@ impl App {
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
         // A minimap drag ends on any left-button release, wherever it lands,
         // before any modal, tree, or pane branch can return early.
+        self.gutter_hover = Some((mouse.column, mouse.row));
         if matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left)) {
             self.minimap_dragging = false;
+            if self.gutter_resizing {
+                self.gutter_resizing = false;
+                self.persist_state();
+                return Ok(());
+            }
         }
         if self.keybind_editor.open {
             return self.handle_keybind_editor_mouse(mouse);
@@ -198,6 +204,17 @@ impl App {
 
         if self.menu_open {
             return self.handle_menu_mouse(mouse);
+        }
+
+        // Keep a gutter drag captured even when the pointer leaves the editor.
+        if self.gutter_resizing {
+            if matches!(
+                mouse.kind,
+                MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Moved
+            ) {
+                self.resize_editor_gutter(mouse.column);
+            }
+            return Ok(());
         }
 
         if self.files_view_open {
@@ -319,6 +336,16 @@ impl App {
             }
         }
 
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
+            && inside(mouse.column, mouse.row, self.gutter_resize_rect())
+        {
+            self.focus = Focus::Editor;
+            self.gutter_resizing = true;
+            self.editor_dragging = false;
+            self.gutter_drag_anchor = None;
+            return Ok(());
+        }
+
         // Tab bar click detection (its own row above the editor block)
         if inside(mouse.column, mouse.row, self.tab_bar_rect) {
             match mouse.kind {
@@ -381,8 +408,8 @@ impl App {
                 MouseEventKind::Down(MouseButton::Left) => {
                     self.focus = Focus::Editor;
                     let inner_x = mouse.column.saturating_sub(self.editor_inner_rect().x);
-                    if inner_x < Self::EDITOR_GUTTER_WIDTH {
-                        if inner_x < 5 {
+                    if inner_x < self.editor_gutter_width() {
+                        if inner_x < self.gutter_number_width() {
                             // Line number area → select full line
                             if let Some(row) = self.gutter_row_from_mouse(mouse.row) {
                                 self.select_line(row);
@@ -451,7 +478,7 @@ impl App {
                     {
                         self.rebuild_visible_rows();
                     }
-                    let viewport_h = self.editor_rect.height.saturating_sub(2) as usize;
+                    let viewport_h = self.editor_inner_rect().height as usize;
                     if let Some(tab) = self.active_tab_mut() {
                         let max_scroll =
                             tab.visible_rows_map.len().saturating_sub(viewport_h.max(1));

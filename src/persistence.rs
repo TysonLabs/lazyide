@@ -17,6 +17,12 @@ pub(crate) struct PersistedState {
     pub(crate) word_wrap: Option<bool>,
     #[serde(default)]
     pub(crate) minimap: Option<bool>,
+    #[serde(default)]
+    pub(crate) project_path_visible: Option<bool>,
+    #[serde(default)]
+    pub(crate) status_bar_visible: Option<bool>,
+    #[serde(default)]
+    pub(crate) editor_gutter_width: Option<u16>,
 }
 
 pub(crate) fn autosave_path_for(path: &Path) -> PathBuf {

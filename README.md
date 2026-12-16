@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/TysonLabs/lazyide/ci.yml?label=ci)](https://github.com/TysonLabs/lazyide/actions)
 ![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-brightgreen)
 
-A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 32 themes, and customizable keybindings — all in a single binary.
+A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 33 themes, and customizable keybindings — all in a single binary.
 
 A full IDE experience anywhere you have a terminal. SSH into a server, run `lazyide`, and pair with your agentic coding tool.
 
@@ -75,7 +75,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 ### Editor
 - **LSP integration** — rust-analyzer completions with inline ghost text, diagnostics, go-to-definition
 - **Syntax highlighting** — Rust, Python, JS/TS, Go, PHP, CSS/SCSS, HTML/XML, Shell, JSON/TOML/YAML, Markdown
-- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML)
+- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML). Folded brace blocks show `{ ... }` with three yellow-highlighted dot cells; the minimap marks folded headers with a yellow `...`. Up/Down skip hidden lines in one press.
 - **Bracket pair colorization** — `{}` `()` `[]` colored by nesting depth
 - **Find & replace** — regex search in file, ripgrep-powered project search. Jupyter notebooks (`.ipynb`, any letter case) are searched by their cell text, so a hit jumps to the matching line of the cell view; outputs and metadata are not searched. A notebook that cannot be shown as cells is searched as raw JSON. At most 500 notebooks are searched per query; the status bar says how many were skipped. If ripgrep reports an error (for example an invalid regex), the status bar shows it
 - **Word wrap** — toggle with `Alt+Z`, with full cursor/selection/mouse support
@@ -95,12 +95,14 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Change navigation** — `Alt+N` / `Alt+P` jump to the next / previous changed region
 
 ### Interface
-- **32 themes** — dark and light, with live preview browser
+- **33 themes** — dark and light, with live preview browser, including Adwaita Dark (ported from Mofiqul Islam's Helix theme)
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
 - **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted; click or drag to scroll, `Alt+I` to toggle
-- **Status bar** — focus mode, git branch with +/- counts, file breadcrumbs, cursor position, diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
+- **Compact layout** — borderless code area, no top banner or padded status box. The project name sits in the Files header beside `[+][-]`; `Alt+R` or palette **Toggle Project Name** toggles it.
+- **Resizable gutter** — hover over the separator beside line numbers and drag to resize. The minimum keeps every line-number digit and padding; narrow gutters omit fold/diagnostic/Git markers. Width is saved and shared across editor panes.
+- **Status bar** — focus mode, git branch with +/- counts, file breadcrumbs, cursor position, file format (such as Markdown), diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*). `Alt+B` or palette **Toggle Status Bar** hides/shows it, giving its row back to the editor. Visibility is saved.
 - **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
 - **Command palette** — `Ctrl+P` for quick access to all actions
 - **Autosave & recovery** — buffers saved every 2s, crash recovery on reopen
@@ -181,6 +183,8 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Alt+M` | Move tab to other pane |
 | `Alt+X` | Close pane |
 | `Alt+I` | Toggle minimap |
+| `Alt+R` | Toggle project name in Files header |
+| `Alt+B` | Toggle bottom status bar |
 | `Ctrl+N` | New file |
 | `Ctrl+R` | Refresh tree |
 | `Alt+Z` | Toggle word wrap |
@@ -235,6 +239,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 - Click + drag in editor to select text
 - Right-click editor for edit menu
 - Click gutter fold icons to toggle folds
+- Hover the gutter separator (`│`) to reveal the resize handle; drag it left/right to change gutter width
 - Shift+scroll to pan horizontally
 
 </details>

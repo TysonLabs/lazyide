@@ -104,39 +104,51 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
 `draw()` in `ui/mod.rs` builds the frame in layers:
 
 ```
-1. Layout         3-row vertical: top bar | main content | status bar
+1. Layout         Main content | optional single-row status bar (no top banner).
+                  Alt+B / Toggle Status Bar reclaims the final row when hidden;
+                  `status_bar_visible` is persisted.
 2. Main split     If file tree open: [tree | editor], else [editor]. The editor's
                   left border doubles as the draggable divider and is redrawn
                   with junctions in the first pane's focus color. When split, the
                   editor column is divided by `App::pane_layout` (ratio in
                   `split_ratio`) and each pane renders its own tab row + block.
-3. Top bar        "lazyide  root: ..." (branch and file live in the status bar)
+3. Project name   Files header between the left border and [+][-], tail-clipped
+                  to fit. Alt+R / Toggle Project Name hides it (the serialized
+                  setting remains `project_path_visible` for compatibility).
 4. File tree      ListWidget with TreeItem names, indent by depth
                   Files colored by git status (theme git_modified/git_added,
                   untracked=muted), directories inherit highest child status
 5. Tab bar        Its own row above the editor block: active tab underlined in
                   the accent color, × close buttons, ● dirty marker, click rects
                   stored in app.tab_rects / app.tab_bar_rect
-6. Editor         Line-by-line rendering inside a 1-char horizontal padding
-                  (App::editor_inner_rect, which also excludes the minimap
-                  column when App::minimap_shown()), 11-char gutter:
-                    - Line number (5 chars)
+6. Editor         Borderless code area, with one reserved tree/split divider
+                  column (App::editor_inner_rect also excludes the minimap).
+                  Gutter defaults to 11 columns, draggable via its separator;
+                  width is shared across panes and persisted as
+                  `editor_gutter_width`. Minimum is line-number digits + 3:
+                    - Right-aligned line number with padding (variable width)
                     - Fold indicator (triangle, 2 chars)
                     - Diagnostic marker (colored dot, 1 char)
                     - Git marker (+/~/-, 1 char, theme git_added/modified/deleted)
-                    - Gutter separator │ + space (2 chars)
+                    - Gutter separator │ + space (2 chars); hover shows ↔
+                  Compact gutters omit the fold, diagnostic and Git columns.
                     - Syntax-highlighted text with indent guides (│ at 4-space tab stops)
                     - Horizontal scroll clipping (when word wrap off, via clip_spans_by_columns)
                     - Cursor row highlight, selection highlight
-                    - Fold summary ("... [N lines]")
+                    - Inline fold summary (`{ ... }` for brace blocks), with
+                      yellow dot cells, before row padding. Long/wrapped headers
+                      reserve space on their final segment for the summary.
                   Minimap (render_minimap): 12-column strip at the right edge,
                   one ━ bar per row sized by the longest line it covers, viewport
                   rows on bg_alt, cursor row in accent; click/drag scrolls
                   (App::scroll_to_minimap_row). Hidden under 70 columns or via
-                  Alt+I (persisted in state.json as `minimap`).
+                  Alt+I (persisted in state.json as `minimap`). Folded headers
+                  use yellow `...` instead of bars; nested headers hidden by an
+                  outer fold don't create additional minimap markers.
 7. Status bar     ui/status_bar.rs — left: focus chip + git branch +/-; center:
                   status message (5s TTL) > breadcrumbs of open file > keybind
-                  hints; right: Ln/Col, ● errors ▲ warnings, UTF-8, Wrap
+                  hints; right: Ln/Col, file format, ● errors ▲ warnings,
+                  UTF-8, Wrap. The bar uses one row without a border.
 8. Overlays       Modals rendered last (on top): menus, prompts, help, etc.
                   Each gets a 1-cell drop shadow (helpers::clear_with_shadow).
 ```
@@ -161,6 +173,8 @@ Themes are JSON files with color definitions. Loading priority:
 
 Each theme defines: background, foreground, accent, selection, border colors + syntax colors (comment, string, number, tag, attribute) + bracket pair colors (yellow, purple, cyan) + git colors (green/yellow/red from `colors`, falling back to the `terminal` palette, then ANSI defaults).
 
+`themes/adwaita-dark.json` ports Mofiqul Islam's Helix theme from `themes_new/adwaita-dark.toml` into this JSON schema; the source palette and syntax colors are mapped to the editor's supported roles.
+
 ## Syntax Highlighting
 
 Lightweight, line-at-a-time highlighting in `highlight_line()`. No AST — just keyword matching, string/comment detection, and bracket depth tracking. Supports 11 language families detected by file extension.
@@ -177,10 +191,10 @@ The tree is a flat `Vec<TreeItem>` built by `walk_dir()` (depth-first). Each ite
 
 Git status is computed by shelling out to `git` (no libgit2 dependency):
 
-- **Branch**: `git rev-parse --abbrev-ref HEAD` → top bar display
+- **Branch**: `git rev-parse --abbrev-ref HEAD` → status bar display
 - **File statuses**: `git status --porcelain -z` → NUL-separated parsing for safe handling of paths with spaces/special characters. Statuses propagate up to parent directories (Modified > Added > Untracked priority, matching VS Code behavior).
 - **Line statuses**: `git diff HEAD -- <file>` → unified diff hunk parsing. Falls back to `git status --porcelain` for untracked files (all lines marked Added). Stored per-tab in `Tab.git_line_status`. Notebook tabs get an all-`None` gutter (the diff is of the raw JSON, not the projected cell text); a `.ipynb` opened as raw JSON keeps the normal gutter.
-- **Change summary**: `GitChangeSummary` counts (modified/added/untracked) shown in top bar as `Δ: ~M +A ?U`.
+- **Change summary**: `GitChangeSummary` tracks working-tree changes; insertion/deletion totals appear beside the branch in the status bar.
 - **Diff view**: `diff::git_diff_for_file` takes a `DiffBase`. For `Head` it runs `git diff HEAD -- <file>` (untracked files become all-added) and `parse_unified_diff` pairs removed/added runs into `DiffRow`s; `ui/overlays.rs::render_diff_view` draws them side by side with hunk headers. `app/git_diff.rs` owns the keys (n/p hunks, Enter jumps; on a notebook tab Enter shows a status instead of jumping) and `Alt+N`/`Alt+P` change jumps via `diff::next_change_row` over the gutter statuses.
 - **Diff baseline**: `baseline::mark_baseline` snapshots the working tree into a commit without touching the working tree, the index or the stash: it copies the index to a temporary file in the git directory, runs `git add -A` and `git write-tree` with `GIT_INDEX_FILE` set to the copy, then `git commit-tree` (fixed `lazyide` identity, parent HEAD when there is one) and `git update-ref refs/worktree/lazyide/baseline`. The temporary index is removed on every exit path. The ref is per worktree and keeps the commit safe from `git gc`; it is the only stored state, so a restart finds it again. For `DiffBase::Baseline` the diff is `git diff <ref>:./<file> -- <file>` (blob against working file). `git diff <commit> -- <file>` is not used: it reads the index and shows a file that is still untracked as deleted. A file that is not in the snapshot is all-added, or `DiffOutcome::Ignored` when git ignores it. A snapshot file that is gone from disk is shown with every line removed (`git show` of the blob). `open_diff_view` picks the baseline when the ref exists, unless the user switched to HEAD in this session (`DiffViewState::prefer_head`); the `GitDiff` key inside the view toggles the base. With a baseline the view opens even with no text diff and shows `DiffViewState::notice`. Gutter statuses, tree statuses and the change summary stay against HEAD.
 - **Refresh triggers**: file open, file save, and FS change events. FS refresh uses path-aware event coalescing — only affected tabs recompute line status, with full fallback for `.git/` changes or ambiguous events.

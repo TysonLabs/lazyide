@@ -624,6 +624,8 @@ mod tests {
             C::MoveTabToOtherPane,
             C::ClosePane,
             C::ToggleMinimap,
+            C::ToggleProjectPath,
+            C::ToggleStatusBar,
         ];
         let tmp = tempdir().expect("tempdir");
         let (mut app, _) = notebook_app(tmp.path());

@@ -403,8 +403,12 @@ impl App {
             _ => {}
         }
 
-        // Editor keybind lookup
-        if self.word_wrap && key.modifiers == KeyModifiers::NONE {
+        // Navigate displayed rows when wrapping or folding hides source rows,
+        // rather than stepping the textarea cursor through invisible lines.
+        let has_folds = self
+            .active_tab()
+            .is_some_and(|tab| !tab.folded_starts.is_empty());
+        if (self.word_wrap || has_folds) && key.modifiers == KeyModifiers::NONE {
             match key.code {
                 KeyCode::Down => {
                     self.move_cursor_visual(true);
@@ -506,6 +510,8 @@ impl App {
             KeyAction::MoveTabToOtherPane => self.move_tab_to_other_pane(),
             KeyAction::ClosePane => self.close_pane(),
             KeyAction::ToggleMinimap => self.toggle_minimap(),
+            KeyAction::ToggleProjectPath => self.toggle_project_path(),
+            KeyAction::ToggleStatusBar => self.toggle_status_bar(),
             KeyAction::GitNextChange => self.jump_to_change(true),
             KeyAction::GitPrevChange => self.jump_to_change(false),
             KeyAction::GoToLine => {
@@ -979,10 +985,7 @@ impl App {
 
     pub(crate) fn tree_index_from_mouse(&self, y: u16) -> Option<usize> {
         let start = self.tree_rect.y.saturating_add(1);
-        let end = self
-            .tree_rect
-            .y
-            .saturating_add(self.tree_rect.height.saturating_sub(1));
+        let end = self.tree_rect.y.saturating_add(self.tree_rect.height);
         if y < start || y >= end {
             return None;
         }
