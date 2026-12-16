@@ -2,7 +2,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, List, ListItem, ListState, Scrollbar, ScrollbarOrientation,
+    ScrollbarState,
+};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::theme::Theme;
 
@@ -51,6 +55,61 @@ pub(crate) fn list_item_style(selected: bool, theme: &Theme) -> Style {
     } else {
         Style::default().fg(theme.fg)
     }
+}
+
+/// Draw `items` in `area` with the `selected` row kept in view. When the list
+/// is longer than the area, a scrollbar is drawn in the column right of it
+/// (the border of the surrounding block). `state` carries the scroll offset
+/// from frame to frame; mouse handlers add `state.offset()` to a clicked row.
+pub(crate) fn render_scroll_list(
+    frame: &mut Frame<'_>,
+    items: Vec<ListItem<'_>>,
+    area: Rect,
+    state: &mut ListState,
+    selected: Option<usize>,
+    theme: &Theme,
+) {
+    let count = items.len();
+    let height = area.height as usize;
+    // A list that shrank (new query) or a taller window must not leave the
+    // view scrolled past the end with empty rows below.
+    *state.offset_mut() = state.offset().min(count.saturating_sub(height));
+    state.select(selected);
+    frame.render_stateful_widget(List::new(items), area, state);
+    if count > height && height > 0 {
+        let mut bar = ScrollbarState::new(count - height).position(state.offset());
+        frame.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_style(Style::default().fg(theme.border))
+                .thumb_style(Style::default().fg(theme.accent)),
+            Rect::new(area.x, area.y, area.width + 1, area.height),
+            &mut bar,
+        );
+    }
+}
+
+/// `s` cut to `width` display columns from the left, so the end (a file
+/// name) stays visible: `…rs/deep/file.rs`.
+pub(crate) fn fit_tail(s: &str, width: usize) -> String {
+    if s.width() <= width {
+        return s.to_string();
+    }
+    let mut used = 1; // the ellipsis
+    let mut start = s.len();
+    for (i, ch) in s.char_indices().rev() {
+        let w = ch.width().unwrap_or(0);
+        if used + w > width {
+            break;
+        }
+        used += w;
+        start = i;
+    }
+    if width == 0 {
+        return String::new();
+    }
+    format!("…{}", &s[start..])
 }
 
 pub(crate) fn themed_block(theme: &Theme) -> Block<'static> {
@@ -278,6 +337,20 @@ pub(crate) fn apply_indent_guides(
         result.push(Span::styled(current_text, current_style));
     }
     result
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::fit_tail;
+
+    #[test]
+    fn fit_tail_keeps_the_end() {
+        assert_eq!(fit_tail("src/main.rs", 20), "src/main.rs");
+        assert_eq!(fit_tail("src/app/core.rs", 8), "…core.rs");
+        assert_eq!(fit_tail("日本語.txt", 7), "…語.txt");
+        assert_eq!(fit_tail("abc", 1), "…");
+        assert_eq!(fit_tail("abc", 0), "");
+    }
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ src/
     mod.rs             Main draw() function (layout, tree pane, tab row, editor pane)
     status_bar.rs      Structured status bar (mode, branch, breadcrumbs + notebook cell summary, cursor, diagnostics)
     overlays.rs        Overlays: command palette, theme browser, help, prompts, etc.
-    helpers.rs         UI utilities (centered_rect, label helpers, indent guides, horizontal span clipping)
+    helpers.rs         UI utilities (centered_rect, label helpers, indent guides, horizontal span clipping, render_scroll_list for the picker lists)
   keybinds.rs          KeyAction enum, KeyBind, KeyBindings, JSON load/save
   baseline.rs          Diff baseline: working-tree snapshot commit under refs/worktree/lazyide/baseline (mark/clear/exists)
   diff.rs              Unified diff -> side-by-side rows (FileDiff/DiffRow), diff vs HEAD or baseline (DiffBase), change-jump helper
@@ -45,6 +45,8 @@ src/
 ## Key Design Decisions
 
 **Single App struct, split `impl` blocks.** All application state lives in one `App` struct defined in `app.rs`. Methods are spread across `app/*.rs` files using Rust's multiple-impl-block feature. This avoids borrow checker issues that arise when sub-state structs have their own `&mut self` methods needing cross-access.
+
+**Picker lists scroll through one helper.** The command palette, theme picker, Quick Open and search results each keep a ratatui `ListState` on `App` (`menu_list`, `theme_list`, `file_picker_list`, `search_results_list`). `ui/helpers.rs::render_scroll_list` selects the current row (ratatui then keeps it in view), clamps a stale offset when the list shrank, and draws a `Scrollbar` on the block's right border when the list is longer than its window. The scrollbar only shows position; it takes no mouse input. Mouse handlers map a click with `App::clicked_list_row`, which adds the list's scroll offset and ignores border rows. The keybind editor has its own older scrolling, and the help overlay does not scroll.
 
 **Two editor panes via state swap.** The focused pane's tab group is `App::tabs` / `App::active_tab` plus its geometry (`editor_rect`, `tab_bar_rect`, `tab_rects`, `wrap_width_cache`). The other pane keeps the same fields in `App::other_pane: Option<Pane>`. `focus_other_pane()` swaps them, so the 180+ call sites that operate on "the active tab" never learn about panes. Rendering draws the other pane through the same `render_editor_pane()` by swapping in, drawing with `focused = false`, and swapping back. A file is open in one pane at a time; the few paths that must see every tab (autosave, git refresh, LSP diagnostics, rename retargeting, dirty check, wrap rebuild) use `all_tabs()` / `all_tabs_mut()`.
 

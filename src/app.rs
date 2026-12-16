@@ -141,6 +141,11 @@ pub(crate) struct App {
     pub(crate) menu_query: String,
     pub(crate) menu_results: Vec<CommandAction>,
     pub(crate) menu_rect: Rect,
+    /// Scroll position of the four picker lists (selection kept in view).
+    pub(crate) menu_list: ListState,
+    pub(crate) theme_list: ListState,
+    pub(crate) file_picker_list: ListState,
+    pub(crate) search_results_list: ListState,
     pub(crate) theme_browser_open: bool,
     pub(crate) theme_browser_rect: Rect,
     pub(crate) theme_index: usize,
