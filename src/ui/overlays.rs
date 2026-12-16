@@ -1242,6 +1242,13 @@ mod tests {
         press(&mut app, KeyCode::Home);
         assert_eq!(top, screen(&mut app, 24));
 
+        // A taller terminal after scrolling: the text fits, so it shows
+        // from the top with no blank window.
+        press(&mut app, KeyCode::End);
+        let tall = screen(&mut app, 90);
+        assert_eq!(app.help_scroll, 0);
+        assert!(has(&tall, "Keyboard") && has(&tall, last));
+
         // Reopening starts at the top again.
         press(&mut app, KeyCode::End);
         press(&mut app, KeyCode::Esc);
