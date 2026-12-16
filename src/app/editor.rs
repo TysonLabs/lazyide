@@ -552,9 +552,27 @@ impl App {
             _ if is_help_key => {
                 self.help_open = false;
             }
+            (_, KeyCode::Down) | (_, KeyCode::Char('j')) => self.scroll_help(1),
+            (_, KeyCode::Up) | (_, KeyCode::Char('k')) => self.scroll_help(-1),
+            (_, KeyCode::PageDown) => self.scroll_help(10),
+            (_, KeyCode::PageUp) => self.scroll_help(-10),
+            (_, KeyCode::Home) => self.help_scroll = 0,
+            (_, KeyCode::End) => self.help_scroll = self.help_max_scroll,
             _ => {}
         }
         Ok(())
+    }
+
+    pub(crate) fn open_help(&mut self) {
+        self.help_open = true;
+        self.help_scroll = 0;
+    }
+
+    /// Move the help text by `lines` (negative is up), within what the last
+    /// draw found scrollable.
+    pub(crate) fn scroll_help(&mut self, lines: i32) {
+        let target = i32::from(self.help_scroll) + lines;
+        self.help_scroll = target.clamp(0, i32::from(self.help_max_scroll)) as u16;
     }
 
     pub(crate) fn handle_editor_context_menu_key(&mut self, key: KeyEvent) -> io::Result<()> {

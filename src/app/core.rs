@@ -85,6 +85,8 @@ impl App {
             themes,
             active_theme_index: default_theme_index,
             help_open: false,
+            help_scroll: 0,
+            help_max_scroll: 0,
             tree_expand_btn_rect: Rect::default(),
             tree_collapse_btn_rect: Rect::default(),
             tree_rect: Rect::default(),
@@ -591,7 +593,7 @@ impl App {
                 self.preview_revert_index = self.active_theme_index;
                 self.set_status("Theme browser: arrows preview, Enter keep, Esc revert");
             }
-            CommandAction::Help => self.help_open = true,
+            CommandAction::Help => self.open_help(),
             CommandAction::QuickOpen => {
                 self.file_picker_open = true;
                 self.file_picker_query.clear();

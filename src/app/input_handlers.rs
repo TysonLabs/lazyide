@@ -528,7 +528,7 @@ impl App {
             KeyAction::GoToLine => {
                 self.open_go_to_line_prompt();
             }
-            KeyAction::Help => self.help_open = true,
+            KeyAction::Help => self.open_help(),
             KeyAction::NewFile => self.create_new_file()?,
             KeyAction::RefreshTree => {
                 self.rebuild_tree()?;
