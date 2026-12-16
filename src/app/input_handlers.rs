@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Rect;
+use ratatui::widgets::ListState;
 use ratatui_textarea::Input;
 
 use crate::keybinds::{
@@ -29,6 +30,23 @@ impl App {
         }
         self.context_menu.pos = (column, row);
         self.context_menu.open = true;
+    }
+
+    /// Index of the list item under a click in a bordered picker whose list
+    /// starts `top` rows below `rect.y`. `None` for the border (the right
+    /// border can hold the display-only scrollbar) and any rows above the
+    /// list. The list's scroll offset is added, so the result is the item
+    /// the user sees there.
+    fn clicked_list_row(
+        mouse: MouseEvent,
+        rect: Rect,
+        top: u16,
+        list: &ListState,
+    ) -> Option<usize> {
+        let first = rect.y + top;
+        let in_rows = mouse.row >= first && mouse.row < rect.bottom().saturating_sub(1);
+        let in_columns = mouse.column > rect.x && mouse.column < rect.right().saturating_sub(1);
+        (in_rows && in_columns).then(|| list.offset() + usize::from(mouse.row - first))
     }
 
     fn left_click_outside(mouse: MouseEvent, rect: Rect) -> bool {
@@ -1004,7 +1022,10 @@ impl App {
             self.menu_query.clear();
             return Ok(());
         }
-        let row = mouse.row.saturating_sub(self.menu_rect.y + 2) as usize;
+        // Rows start below the border and the query row.
+        let Some(row) = Self::clicked_list_row(mouse, self.menu_rect, 2, &self.menu_list) else {
+            return Ok(());
+        };
         if row < self.menu_results.len() {
             self.menu_index = row;
             let action = self.menu_results[self.menu_index];
@@ -1038,8 +1059,11 @@ impl App {
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => {
-                let row = mouse.row.saturating_sub(self.theme_browser_rect.y + 1) as usize;
-                if row < self.themes.len() {
+                let row =
+                    Self::clicked_list_row(mouse, self.theme_browser_rect, 1, &self.theme_list);
+                if let Some(row) = row
+                    && row < self.themes.len()
+                {
                     self.theme_index = row;
                     self.active_theme_index = row;
                     self.persist_theme_selection();
@@ -1132,7 +1156,14 @@ impl App {
             self.search_results.open = false;
             return Ok(());
         }
-        let row = mouse.row.saturating_sub(self.search_results_rect.y + 1) as usize;
+        let Some(row) = Self::clicked_list_row(
+            mouse,
+            self.search_results_rect,
+            1,
+            &self.search_results_list,
+        ) else {
+            return Ok(());
+        };
         if row < self.search_results.results.len() {
             self.search_results.index = row;
             self.open_selected_search_result()?;

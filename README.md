@@ -103,6 +103,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Status bar** — focus mode, git branch with +/- counts, file breadcrumbs, cursor position, diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
 - **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
 - **Command palette** — `Ctrl+P` for quick access to all actions
+- **Scrolling pickers** — the command palette, theme picker, Quick Open and search results keep the selected row in view on any terminal height. A scrollbar on the right border shows when a list is longer than its window, and a click selects the row under the pointer
 - **Autosave & recovery** — buffers saved every 2s, crash recovery on reopen
 
 ### Notebooks
