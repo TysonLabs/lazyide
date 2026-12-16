@@ -71,16 +71,23 @@ impl App {
             divider_dragging: false,
             menu_open: false,
             menu_index: 0,
+            menu_list_state: Default::default(),
+            menu_results_rect: Rect::default(),
             menu_query: String::new(),
             menu_results: Vec::new(),
             menu_rect: Rect::default(),
             theme_browser_open: false,
             theme_browser_rect: Rect::default(),
             theme_index: default_theme_index,
+            theme_list_state: Default::default(),
             preview_revert_index: default_theme_index,
             themes,
             active_theme_index: default_theme_index,
             help_open: false,
+            help_list: Default::default(),
+            help_index: 0,
+            help_line_count: 0,
+            help_rect: Rect::default(),
             tree_expand_btn_rect: Rect::default(),
             tree_collapse_btn_rect: Rect::default(),
             tree_rect: Rect::default(),
@@ -127,6 +134,10 @@ impl App {
             file_picker_results: Vec::new(),
             file_picker_index: 0,
             file_picker_rect: Rect::default(),
+            file_picker_list: Default::default(),
+            search_results_list: Default::default(),
+            keybind_list: Default::default(),
+            keybind_rect: Rect::default(),
             lsp: None,
             completion: CompletionState {
                 open: false,
@@ -500,6 +511,12 @@ impl App {
         self.replace_after_find = true;
     }
 
+    pub(crate) fn open_help(&mut self) {
+        self.help_open = true;
+        self.help_index = 0;
+        self.help_list = Default::default();
+    }
+
     pub(crate) fn open_command_palette(&mut self) {
         self.menu_open = true;
         self.menu_query.clear();
@@ -574,9 +591,8 @@ impl App {
                 words.iter().all(|w| label.contains(w.as_str()))
             })
             .collect();
-        self.menu_index = self
-            .menu_index
-            .min(self.menu_results.len().saturating_sub(1));
+        self.menu_index = 0;
+        self.menu_list_state = Default::default();
     }
 
     pub(crate) fn run_command_action(&mut self, action: CommandAction) -> io::Result<()> {
@@ -584,10 +600,11 @@ impl App {
             CommandAction::Theme => {
                 self.theme_browser_open = true;
                 self.theme_index = self.active_theme_index;
+                self.theme_list_state = Default::default();
                 self.preview_revert_index = self.active_theme_index;
                 self.set_status("Theme browser: arrows preview, Enter keep, Esc revert");
             }
-            CommandAction::Help => self.help_open = true,
+            CommandAction::Help => self.open_help(),
             CommandAction::QuickOpen => {
                 self.file_picker_open = true;
                 self.file_picker_query.clear();

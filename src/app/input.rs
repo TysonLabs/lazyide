@@ -120,11 +120,14 @@ impl App {
         if matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left)) {
             self.minimap_dragging = false;
         }
+        if self.keybind_editor.open {
+            return self.handle_keybind_editor_mouse(mouse);
+        }
+        if self.file_picker_open {
+            return self.handle_file_picker_mouse(mouse);
+        }
         if self.help_open {
-            if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-                self.help_open = false;
-            }
-            return Ok(());
+            return self.handle_help_mouse(mouse);
         }
 
         // Modal states: handle prompt clicks or dismiss on click outside
@@ -189,12 +192,12 @@ impl App {
             return self.handle_context_menu_mouse(mouse);
         }
 
-        if self.menu_open {
-            return self.handle_menu_mouse(mouse);
-        }
-
         if self.theme_browser_open {
             return self.handle_theme_browser_mouse(mouse);
+        }
+
+        if self.menu_open {
+            return self.handle_menu_mouse(mouse);
         }
 
         if self.files_view_open {

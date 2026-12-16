@@ -552,6 +552,28 @@ impl App {
             _ if is_help_key => {
                 self.help_open = false;
             }
+            (_, KeyCode::Down) | (_, KeyCode::Char('j')) => {
+                self.help_index = self
+                    .help_index
+                    .saturating_add(1)
+                    .min(self.help_line_count.saturating_sub(1));
+            }
+            (_, KeyCode::Up) | (_, KeyCode::Char('k')) => {
+                self.help_index = self.help_index.saturating_sub(1);
+            }
+            (_, KeyCode::PageDown) => {
+                self.help_index = self
+                    .help_index
+                    .saturating_add(usize::from(self.help_list.area.height).max(1))
+                    .min(self.help_line_count.saturating_sub(1));
+            }
+            (_, KeyCode::PageUp) => {
+                self.help_index = self
+                    .help_index
+                    .saturating_sub(usize::from(self.help_list.area.height).max(1));
+            }
+            (_, KeyCode::Home) => self.help_index = 0,
+            (_, KeyCode::End) => self.help_index = self.help_line_count.saturating_sub(1),
             _ => {}
         }
         Ok(())

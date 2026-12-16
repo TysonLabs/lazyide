@@ -1,5 +1,10 @@
 mod helpers;
 mod overlays;
+#[cfg(test)]
+mod overlays_tests;
+#[cfg(test)]
+mod picker_tests;
+pub(crate) mod scroll_list;
 mod status_bar;
 
 #[cfg(test)]
@@ -714,7 +719,26 @@ fn render_editor_pane(
             has_tab,
         );
     }
-    if focused && app.focus == Focus::Editor && has_tab {
+    let modal_open = app.menu_open
+        || app.theme_browser_open
+        || app.file_picker_open
+        || app.search_results.open
+        || app.diff_view.open
+        || app.keybind_editor.open
+        || app.help_open
+        || app.prompt.is_some()
+        || app.context_menu.open
+        || app.editor_context_menu_open
+        || matches!(
+            app.pending,
+            PendingAction::ClosePrompt
+                | PendingAction::Delete(_)
+                | PendingAction::NotebookReformat { .. }
+        )
+        || app
+            .active_tab()
+            .is_some_and(|t| t.recovery_prompt_open || t.conflict_prompt_open);
+    if focused && app.focus == Focus::Editor && has_tab && !modal_open {
         let cursor_visible = app.visible_index_of_source_position(cursor_row, cursor_col);
         let cursor_y = cursor_visible.saturating_sub(start_row);
         if cursor_y < visible_rows {

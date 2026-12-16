@@ -11,6 +11,7 @@ use crate::keybinds::{
     KeyAction, KeyBind, KeyBindings, KeyScope, save_keybindings, selected_action,
 };
 use crate::types::{Focus, PendingAction, PromptMode};
+use crate::ui::scroll_list::ListMouse;
 use crate::util::{
     context_actions, editor_context_actions, inside, pending_hint, primary_mod_label,
     text_to_lines, to_u16_saturating,
@@ -510,7 +511,7 @@ impl App {
             KeyAction::GoToLine => {
                 self.open_go_to_line_prompt();
             }
-            KeyAction::Help => self.help_open = true,
+            KeyAction::Help => self.open_help(),
             KeyAction::NewFile => self.create_new_file()?,
             KeyAction::RefreshTree => {
                 self.rebuild_tree()?;
@@ -789,10 +790,8 @@ impl App {
             .copied()
             .filter(|a| q.is_empty() || a.label().to_ascii_lowercase().contains(&q))
             .collect();
-        self.keybind_editor.index = self
-            .keybind_editor
-            .index
-            .min(self.keybind_editor.actions.len().saturating_sub(1));
+        self.keybind_editor.index = 0;
+        self.keybind_list = Default::default();
     }
     pub(crate) fn handle_menu_key(&mut self, key: KeyEvent) -> io::Result<()> {
         match (key.modifiers, key.code) {
@@ -996,7 +995,20 @@ impl App {
     }
 
     pub(crate) fn handle_menu_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        if let Some(event) =
+            self.menu_list_state
+                .mouse(mouse, self.menu_results.len(), self.menu_index)
+        {
+            match event {
+                ListMouse::Select(index) => self.menu_index = index,
+                ListMouse::Activate(index) => {
+                    self.menu_index = index;
+                    let action = self.menu_results[index];
+                    self.menu_open = false;
+                    self.menu_query.clear();
+                    self.run_command_action(action)?;
+                }
+            }
             return Ok(());
         }
         if Self::left_click_outside(mouse, self.menu_rect) {
@@ -1004,18 +1016,28 @@ impl App {
             self.menu_query.clear();
             return Ok(());
         }
-        let row = mouse.row.saturating_sub(self.menu_rect.y + 2) as usize;
-        if row < self.menu_results.len() {
-            self.menu_index = row;
-            let action = self.menu_results[self.menu_index];
-            self.menu_open = false;
-            self.menu_query.clear();
-            self.run_command_action(action)?;
-        }
         Ok(())
     }
 
     pub(crate) fn handle_theme_browser_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
+        if let Some(event) = self
+            .theme_list_state
+            .mouse(mouse, self.themes.len(), self.theme_index)
+        {
+            let (index, activate) = match event {
+                ListMouse::Select(index) => (index, false),
+                ListMouse::Activate(index) => (index, true),
+            };
+            self.theme_index = index;
+            self.active_theme_index = index;
+            if activate {
+                self.persist_theme_selection();
+                self.theme_browser_open = false;
+                self.menu_open = false;
+                self.set_status(format!("Theme: {}", self.active_theme().name));
+            }
+            return Ok(());
+        }
         if Self::left_click_outside(mouse, self.theme_browser_rect) {
             self.active_theme_index = self.preview_revert_index;
             self.theme_index = self.preview_revert_index;
@@ -1023,32 +1045,6 @@ impl App {
             self.menu_open = false;
             self.set_status(format!("Theme reverted: {}", self.active_theme().name));
             return Ok(());
-        }
-        match mouse.kind {
-            MouseEventKind::ScrollDown => {
-                if self.theme_index + 1 < self.themes.len() {
-                    self.theme_index += 1;
-                    self.active_theme_index = self.theme_index;
-                }
-            }
-            MouseEventKind::ScrollUp => {
-                if self.theme_index > 0 {
-                    self.theme_index -= 1;
-                    self.active_theme_index = self.theme_index;
-                }
-            }
-            MouseEventKind::Down(MouseButton::Left) => {
-                let row = mouse.row.saturating_sub(self.theme_browser_rect.y + 1) as usize;
-                if row < self.themes.len() {
-                    self.theme_index = row;
-                    self.active_theme_index = row;
-                    self.persist_theme_selection();
-                    self.theme_browser_open = false;
-                    self.menu_open = false;
-                    self.set_status(format!("Theme: {}", self.active_theme().name));
-                }
-            }
-            _ => {}
         }
         Ok(())
     }
@@ -1124,18 +1120,75 @@ impl App {
         Ok(())
     }
 
+    pub(crate) fn handle_help_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
+        if let Some(event) = self
+            .help_list
+            .mouse(mouse, self.help_line_count, self.help_index)
+        {
+            self.help_index = match event {
+                ListMouse::Select(index) | ListMouse::Activate(index) => index,
+            };
+        } else if Self::left_click_outside(mouse, self.help_rect) {
+            self.help_open = false;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_file_picker_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
+        if let Some(event) = self.file_picker_list.mouse(
+            mouse,
+            self.file_picker_results.len(),
+            self.file_picker_index,
+        ) {
+            match event {
+                ListMouse::Select(index) => self.file_picker_index = index,
+                ListMouse::Activate(index) => {
+                    self.file_picker_index = index;
+                    self.open_file_picker_selection()?;
+                }
+            }
+        } else if Self::left_click_outside(mouse, self.file_picker_rect) {
+            self.file_picker_open = false;
+            self.file_picker_query.clear();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_keybind_editor_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
+        // A mouse gesture must never become or overwrite a keybinding.
+        if self.keybind_editor.recording || self.keybind_editor.conflict.is_some() {
+            return Ok(());
+        }
+        if let Some(event) = self.keybind_list.mouse(
+            mouse,
+            self.keybind_editor.actions.len(),
+            self.keybind_editor.index,
+        ) {
+            self.keybind_editor.index = match event {
+                ListMouse::Select(index) | ListMouse::Activate(index) => index,
+            };
+        } else if Self::left_click_outside(mouse, self.keybind_rect) {
+            self.keybind_editor.open = false;
+            self.keybind_editor.query.clear();
+        }
+        Ok(())
+    }
+
     pub(crate) fn handle_search_results_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            return Ok(());
-        }
-        if !inside(mouse.column, mouse.row, self.search_results_rect) {
+        if let Some(event) = self.search_results_list.mouse(
+            mouse,
+            self.search_results.results.len(),
+            self.search_results.index,
+        ) {
+            match event {
+                ListMouse::Select(index) => self.search_results.index = index,
+                ListMouse::Activate(index) => {
+                    self.search_results.index = index;
+                    self.open_selected_search_result()?;
+                }
+            }
+        } else if Self::left_click_outside(mouse, self.search_results_rect) {
             self.search_results.open = false;
-            return Ok(());
-        }
-        let row = mouse.row.saturating_sub(self.search_results_rect.y + 1) as usize;
-        if row < self.search_results.results.len() {
-            self.search_results.index = row;
-            self.open_selected_search_result()?;
         }
         Ok(())
     }

@@ -15,6 +15,7 @@ use crate::tab::{GitChangeSummary, GitFileStatus, GitLineStatus, ProjectSearchHi
 use crate::theme::Theme;
 use crate::tree_item::TreeItem;
 use crate::types::{CommandAction, Focus, PendingAction, PromptState};
+use crate::ui::scroll_list::ScrollList;
 
 pub(crate) struct GitResult {
     pub branch: Option<String>,
@@ -138,16 +139,23 @@ pub(crate) struct App {
     pub(crate) divider_dragging: bool,
     pub(crate) menu_open: bool,
     pub(crate) menu_index: usize,
+    pub(crate) menu_list_state: ScrollList,
+    pub(crate) menu_results_rect: Rect,
     pub(crate) menu_query: String,
     pub(crate) menu_results: Vec<CommandAction>,
     pub(crate) menu_rect: Rect,
     pub(crate) theme_browser_open: bool,
     pub(crate) theme_browser_rect: Rect,
     pub(crate) theme_index: usize,
+    pub(crate) theme_list_state: ScrollList,
     pub(crate) preview_revert_index: usize,
     pub(crate) themes: Vec<Theme>,
     pub(crate) active_theme_index: usize,
     pub(crate) help_open: bool,
+    pub(crate) help_list: ScrollList,
+    pub(crate) help_index: usize,
+    pub(crate) help_line_count: usize,
+    pub(crate) help_rect: Rect,
     pub(crate) tree_expand_btn_rect: Rect,
     pub(crate) tree_collapse_btn_rect: Rect,
     pub(crate) tree_rect: Rect,
@@ -184,6 +192,10 @@ pub(crate) struct App {
     pub(crate) file_picker_results: Vec<PathBuf>,
     pub(crate) file_picker_index: usize,
     pub(crate) file_picker_rect: Rect,
+    pub(crate) file_picker_list: ScrollList,
+    pub(crate) search_results_list: ScrollList,
+    pub(crate) keybind_list: ScrollList,
+    pub(crate) keybind_rect: Rect,
     pub(crate) lsp: Option<LspClient>,
     pub(crate) completion: CompletionState,
     pub(crate) pending_completion_request: Option<i64>,

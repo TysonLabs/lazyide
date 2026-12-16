@@ -14,7 +14,8 @@ use crate::util::{
 use unicode_width::UnicodeWidthStr;
 
 use super::helpers::{
-    centered_rect, clear_with_shadow, help_keybind_line, list_item_style, themed_block,
+    centered_rect, clear_with_shadow, clip_spans_by_columns, help_keybind_line, list_item_style,
+    themed_block,
 };
 
 pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
@@ -22,16 +23,36 @@ pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(62, 62, frame.area());
     app.menu_rect = area;
     clear_with_shadow(frame, area, &theme);
-    let mut items: Vec<ListItem> = Vec::new();
-    items.push(ListItem::new(Line::from(vec![
-        Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
-        Span::styled(app.menu_query.clone(), Style::default().fg(theme.fg)),
-    ])));
+    let block = themed_block(&theme).title("Command Palette");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let query_height = inner.height.min(1);
+    let query_area = Rect::new(inner.x, inner.y, inner.width, query_height);
+    app.menu_results_rect = Rect::new(
+        inner.x,
+        inner.y.saturating_add(query_height),
+        inner.width,
+        inner.height.saturating_sub(query_height),
+    );
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(app.menu_query.clone(), Style::default().fg(theme.fg)),
+        ])),
+        query_area,
+    );
+    app.menu_index = app.menu_index.min(app.menu_results.len().saturating_sub(1));
     if app.menu_results.is_empty() {
-        items.push(ListItem::new(Line::from(Span::styled(
-            "No commands",
-            Style::default().fg(theme.fg_muted),
-        ))));
+        app.menu_list_state.render(
+            frame,
+            List::new(["No commands"]),
+            app.menu_results_rect,
+            0,
+            0,
+            &theme,
+        );
+        app.menu_results_rect = app.menu_list_state.area;
+        return;
     }
     let list_items: Vec<ListItem> = app
         .menu_results
@@ -49,9 +70,15 @@ pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
             )))
         })
         .collect();
-    items.extend(list_items);
-    let list = List::new(items).block(themed_block(&theme).title("Command Palette"));
-    frame.render_widget(list, area);
+    app.menu_list_state.render(
+        frame,
+        List::new(list_items),
+        app.menu_results_rect,
+        app.menu_results.len(),
+        app.menu_index,
+        &theme,
+    );
+    app.menu_results_rect = app.menu_list_state.area;
 }
 
 pub(crate) fn render_theme_browser(app: &mut App, frame: &mut Frame<'_>) {
@@ -59,6 +86,8 @@ pub(crate) fn render_theme_browser(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(62, 70, frame.area());
     app.theme_browser_rect = area;
     clear_with_shadow(frame, area, &theme);
+    app.theme_index = app.theme_index.min(app.themes.len().saturating_sub(1));
+
     let list_items: Vec<ListItem> = app
         .themes
         .iter()
@@ -73,9 +102,17 @@ pub(crate) fn render_theme_browser(app: &mut App, frame: &mut Frame<'_>) {
             ListItem::new(Line::from(Span::styled(label, style)))
         })
         .collect();
-    let list =
-        List::new(list_items).block(themed_block(&theme).title("Theme Picker (Live Preview)"));
-    frame.render_widget(list, area);
+    let block = themed_block(&theme).title("Theme Picker (Live Preview)");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    app.theme_list_state.render(
+        frame,
+        List::new(list_items),
+        inner,
+        app.themes.len(),
+        app.theme_index,
+        &theme,
+    );
 }
 
 pub(crate) fn render_file_picker(app: &mut App, frame: &mut Frame<'_>) {
@@ -83,37 +120,48 @@ pub(crate) fn render_file_picker(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(72, 65, frame.area());
     app.file_picker_rect = area;
     clear_with_shadow(frame, area, &theme);
-    let mut lines: Vec<Line> = Vec::new();
-    lines.push(Line::from(vec![
-        Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
-        Span::styled(app.file_picker_query.clone(), Style::default().fg(theme.fg)),
-    ]));
-    lines.push(Line::from(""));
-    if app.file_picker_results.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "No matching files",
-            Style::default().fg(theme.fg_muted),
-        )));
+    let block = themed_block(&theme).title(format!("Quick Open ({}+P)", primary_mod_label()));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let query_height = inner.height.min(1);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(app.file_picker_query.clone(), Style::default().fg(theme.fg)),
+        ])),
+        Rect::new(inner.x, inner.y, inner.width, query_height),
+    );
+    let results = Rect::new(
+        inner.x,
+        inner.y.saturating_add(query_height),
+        inner.width,
+        inner.height.saturating_sub(query_height),
+    );
+    app.file_picker_index = app
+        .file_picker_index
+        .min(app.file_picker_results.len().saturating_sub(1));
+    let items: Vec<ListItem> = if app.file_picker_results.is_empty() {
+        vec![ListItem::new("No matching files")]
     } else {
-        for (idx, path) in app.file_picker_results.iter().take(25).enumerate() {
-            let rel = relative_path(&app.root, path).display().to_string();
-            let style = if idx == app.file_picker_index {
-                list_item_style(true, &theme)
-            } else {
-                list_item_style(false, &theme)
-            };
-            lines.push(Line::from(Span::styled(rel, style)));
-        }
-    }
-    let paragraph = Paragraph::new(lines)
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .wrap(Wrap { trim: false })
-        .block(
-            themed_block(&theme)
-                .title(format!("Quick Open ({}+P)", primary_mod_label()))
-                .style(Style::default().bg(theme.bg_alt)),
-        );
-    frame.render_widget(paragraph, area);
+        app.file_picker_results
+            .iter()
+            .enumerate()
+            .map(|(idx, path)| {
+                ListItem::new(Line::from(Span::styled(
+                    relative_path(&app.root, path).display().to_string(),
+                    list_item_style(idx == app.file_picker_index, &theme),
+                )))
+            })
+            .collect()
+    };
+    app.file_picker_list.render(
+        frame,
+        List::new(items),
+        results,
+        app.file_picker_results.len(),
+        app.file_picker_index,
+        &theme,
+    );
 }
 
 pub(crate) fn render_search_results(app: &mut App, frame: &mut Frame<'_>) {
@@ -121,6 +169,10 @@ pub(crate) fn render_search_results(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(78, 72, frame.area());
     app.search_results_rect = area;
     clear_with_shadow(frame, area, &theme);
+    app.search_results.index = app
+        .search_results
+        .index
+        .min(app.search_results.results.len().saturating_sub(1));
     let list_items: Vec<ListItem> = if app.search_results.results.is_empty() {
         vec![ListItem::new(Line::from("No results"))]
     } else {
@@ -141,8 +193,17 @@ pub(crate) fn render_search_results(app: &mut App, frame: &mut Frame<'_>) {
             .collect()
     };
     let title = format!("Search Results: {}", app.search_results.query);
-    let list = List::new(list_items).block(themed_block(&theme).title(title));
-    frame.render_widget(list, area);
+    let block = themed_block(&theme).title(title);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    app.search_results_list.render(
+        frame,
+        List::new(list_items),
+        inner,
+        app.search_results.results.len(),
+        app.search_results.index,
+        &theme,
+    );
 }
 
 pub(crate) fn render_completion_popup(app: &mut App, frame: &mut Frame<'_>) {
@@ -185,102 +246,56 @@ pub(crate) fn render_keybind_editor(app: &mut App, frame: &mut Frame<'_>) {
     let theme = app.active_theme().clone();
     let area = centered_rect(72, 78, frame.area());
     clear_with_shadow(frame, area, &theme);
-    let heading = Style::default()
-        .fg(theme.accent)
-        .add_modifier(Modifier::BOLD);
-
-    let mut lines: Vec<Line> = Vec::new();
-    lines.push(Line::from(vec![
-        Span::styled("Filter: ", Style::default().fg(theme.fg_muted)),
-        Span::styled(
-            app.keybind_editor.query.clone(),
-            Style::default().fg(theme.fg),
-        ),
-    ]));
-    lines.push(Line::from(""));
-    if app.keybind_editor.actions.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "No matching actions",
-            Style::default().fg(theme.fg_muted),
-        )));
+    app.keybind_rect = area;
+    let block = themed_block(&theme).title(" Keybind Editor ");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let query_height = inner.height.min(1);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("Filter: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                app.keybind_editor.query.clone(),
+                Style::default().fg(theme.fg),
+            ),
+        ])),
+        Rect::new(inner.x, inner.y, inner.width, query_height),
+    );
+    app.keybind_editor.index = app
+        .keybind_editor
+        .index
+        .min(app.keybind_editor.actions.len().saturating_sub(1));
+    // Scope stays on each row, so it remains visible even after scrolling.
+    let items: Vec<ListItem> = if app.keybind_editor.actions.is_empty() {
+        vec![ListItem::new("No matching actions")]
     } else {
-        // Build display rows: section headers (None) + action rows (Some(index))
-        let mut display_rows: Vec<Option<usize>> = Vec::new();
-        let has_global = app.keybind_editor.actions.iter().any(|a| a.is_global());
-        let has_editor = app.keybind_editor.actions.iter().any(|a| a.is_editor());
-        let mut entered_editor = false;
-        if has_global {
-            display_rows.push(None); // "Global" header
-        }
-        for (idx, action) in app.keybind_editor.actions.iter().enumerate() {
-            if action.is_editor() && !entered_editor {
-                entered_editor = true;
-                if has_editor {
-                    display_rows.push(None); // "Editor" header
-                }
-            }
-            display_rows.push(Some(idx));
-        }
-
-        // Find which display row the selected action maps to, for scrolling
-        let selected_display_row = display_rows
+        app.keybind_editor
+            .actions
             .iter()
-            .position(|r| *r == Some(app.keybind_editor.index))
-            .unwrap_or(0);
-
-        let max_visible = (area.height as usize).saturating_sub(7);
-        let start = if selected_display_row >= max_visible {
-            selected_display_row - max_visible + 1
-        } else {
-            0
-        };
-
-        // Track which headers we've passed to know what None means
-        let mut header_labels: Vec<&str> = Vec::new();
-        if has_global {
-            header_labels.push("Global");
-        }
-        if has_editor {
-            header_labels.push("Editor");
-        }
-        let mut header_count = 0;
-
-        for display_row in display_rows.iter().skip(start).take(max_visible) {
-            match display_row {
-                None => {
-                    if header_count > 0 {
-                        lines.push(Line::from(""));
-                    }
-                    if let Some(label) = header_labels.get(header_count) {
-                        lines.push(Line::from(Span::styled(*label, heading)));
-                        lines.push(Line::from(""));
-                    }
-                    header_count += 1;
-                }
-                Some(action_idx) => {
-                    let action = app.keybind_editor.actions[*action_idx];
-                    let label = action.label();
-                    let bind_str = app.keybinds.display_for(action);
-                    let is_selected = *action_idx == app.keybind_editor.index;
-                    let style = if is_selected {
-                        list_item_style(true, &theme)
-                    } else {
-                        list_item_style(false, &theme)
-                    };
-                    let bind_style = if is_selected {
-                        Style::default().fg(theme.bg).bg(theme.accent)
-                    } else {
-                        Style::default().fg(theme.accent_secondary)
-                    };
-                    lines.push(Line::from(vec![
-                        Span::styled(format!("  {label:<30}"), style),
-                        Span::styled(bind_str, bind_style),
-                    ]));
-                }
-            }
-        }
-    }
-    lines.push(Line::from(""));
+            .enumerate()
+            .map(|(idx, action)| {
+                let scope = if action.is_global() {
+                    "Global"
+                } else {
+                    "Editor"
+                };
+                let selected = idx == app.keybind_editor.index;
+                let bind_style = if selected {
+                    list_item_style(true, &theme)
+                } else {
+                    Style::default().fg(theme.accent_secondary)
+                };
+                ListItem::new(Line::from(vec![
+                    Span::styled(
+                        format!("{scope:<7} {:<30}", action.label()),
+                        list_item_style(selected, &theme),
+                    ),
+                    Span::styled(app.keybinds.display_for(*action), bind_style),
+                ]))
+            })
+            .collect()
+    };
+    let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(Span::styled(
         "Enter: rebind | Ctrl+Del: clear | Ctrl+R: reset | Esc: close",
         Style::default().fg(theme.fg_muted),
@@ -308,20 +323,34 @@ pub(crate) fn render_keybind_editor(app: &mut App, frame: &mut Frame<'_>) {
             Style::default().fg(theme.accent_secondary),
         )));
     }
-    let paragraph = Paragraph::new(lines)
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            themed_block(&theme)
-                .title(" Keybind Editor ")
-                .style(Style::default().bg(theme.bg_alt)),
-        );
-    frame.render_widget(paragraph, area);
+    let remaining = inner.height.saturating_sub(query_height);
+    // Leave a results row on short terminals whenever possible.
+    let footer_height = (lines.len() as u16).min(remaining.saturating_sub(1));
+    let results = Rect::new(
+        inner.x,
+        inner.y.saturating_add(query_height),
+        inner.width,
+        remaining.saturating_sub(footer_height),
+    );
+    app.keybind_list.render(
+        frame,
+        List::new(items),
+        results,
+        app.keybind_editor.actions.len(),
+        app.keybind_editor.index,
+        &theme,
+    );
+    frame.render_widget(
+        Paragraph::new(lines),
+        Rect::new(inner.x, results.bottom(), inner.width, footer_height),
+    );
 }
 
 pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
-    let theme = app.active_theme();
+    let theme = app.active_theme().clone();
     let area = centered_rect(78, 80, frame.area());
-    clear_with_shadow(frame, area, theme);
+    clear_with_shadow(frame, area, &theme);
+    app.help_rect = area;
 
     let kb = &app.keybinds;
     let heading = Style::default()
@@ -583,15 +612,32 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
         Line::from(""),
     ];
 
-    let paragraph = Paragraph::new(lines)
-        .wrap(Wrap { trim: true })
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            themed_block(theme)
-                .title(" Help ")
-                .style(Style::default().bg(theme.bg_alt)),
-        );
-    frame.render_widget(paragraph, area);
+    let block = themed_block(&theme).title(" Help (↑/↓, PgUp/PgDn, Esc close) ");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    // Wrap styled help lines into physical rows before scrolling. Reserve the
+    // scrollbar column up front so wrapping doesn't change when it appears.
+    let width = usize::from(inner.width.saturating_sub(1)).max(1);
+    let mut rows = Vec::new();
+    for line in lines {
+        for start in (0..line.width().max(1)).step_by(width) {
+            rows.push(ListItem::new(Line::from(clip_spans_by_columns(
+                line.spans.clone(),
+                start,
+                width,
+            ))));
+        }
+    }
+    app.help_line_count = rows.len();
+    app.help_index = app.help_index.min(rows.len().saturating_sub(1));
+    app.help_list.render(
+        frame,
+        List::new(rows),
+        inner,
+        app.help_line_count,
+        app.help_index,
+        &theme,
+    );
 }
 
 pub(crate) fn render_context_menu(app: &mut App, frame: &mut Frame<'_>) {

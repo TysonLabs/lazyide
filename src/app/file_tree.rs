@@ -295,6 +295,7 @@ impl App {
                 .then_with(|| pa.as_os_str().len().cmp(&pb.as_os_str().len()))
         });
         self.file_picker_results = scored.into_iter().map(|(_, p)| p).take(200).collect();
+        self.file_picker_list = Default::default();
         self.file_picker_index = self
             .file_picker_index
             .min(self.file_picker_results.len().saturating_sub(1));

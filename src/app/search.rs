@@ -85,6 +85,7 @@ impl App {
         self.search_results.query = trimmed.to_string();
         self.search_results.results = search.hits;
         self.search_results.index = 0;
+        self.search_results_list = Default::default();
         self.search_results.open = true;
         let mut status = if self.search_results.results.is_empty() {
             format!("No results for '{}'", trimmed)
