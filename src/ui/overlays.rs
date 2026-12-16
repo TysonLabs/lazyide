@@ -1115,43 +1115,46 @@ mod tests {
     }
 
     /// A click selects the row under the pointer after the list scrolled,
-    /// and the border rows select nothing.
+    /// and the border rows and columns (the scrollbar) select nothing.
+    /// Uses the search results: its click opens a file and saves no
+    /// settings, so the test cannot touch the user's state file.
     #[test]
     fn click_after_scrolling_picks_the_row_under_the_pointer() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let mut app = new_app(tmp.path());
-        let labels = open(&mut app, 1);
+        let labels = open(&mut app, 3);
+        std::fs::create_dir(tmp.path().join("dir")).expect("dir");
+        for hit in &app.search_results.results {
+            std::fs::write(&hit.path, "one\n").expect("file");
+        }
         for _ in 0..labels.len() - 1 {
-            key(&mut app, 1, KeyCode::Down);
+            key(&mut app, 3, KeyCode::Down);
         }
         let rows = screen(&mut app, 24);
-        let offset = app.theme_list.offset();
+        let offset = app.search_results_list.offset();
         assert!(offset > 0, "the list scrolled");
-        let rect = app.theme_browser_rect;
-        let click = |row: u16| MouseEvent {
+        let rect = app.search_results_rect;
+        let click = |column: u16, row: u16| MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
-            column: rect.x + 3,
+            column,
             row,
             modifiers: KeyModifiers::NONE,
         };
-        // The bottom border is not a row.
-        app.handle_theme_browser_mouse(click(rect.bottom() - 1))
-            .expect("mouse");
-        assert!(app.theme_browser_open);
+        let selected = app.search_results.index;
         // Third visible row.
         let y = rect.y + 1 + 2;
         assert!(rows[usize::from(y)].contains(&labels[offset + 2]));
-        // The scrollbar is display-only and must not activate that row.
-        let selected = app.theme_index;
-        let mut scrollbar_click = click(y);
-        scrollbar_click.column = rect.right() - 1;
-        app.handle_theme_browser_mouse(scrollbar_click)
+        // The bottom border and the scrollbar column are not rows.
+        for (column, row) in [(rect.x + 3, rect.bottom() - 1), (rect.right() - 1, y)] {
+            app.handle_search_results_mouse(click(column, row))
+                .expect("mouse");
+            assert!(app.search_results.open);
+            assert_eq!(app.search_results.index, selected);
+        }
+        app.handle_search_results_mouse(click(rect.x + 3, y))
             .expect("mouse");
-        assert!(app.theme_browser_open);
-        assert_eq!(app.theme_index, selected);
-        app.handle_theme_browser_mouse(click(y)).expect("mouse");
-        assert_eq!(app.theme_index, offset + 2);
-        assert!(!app.theme_browser_open);
+        assert_eq!(app.search_results.index, offset + 2);
+        assert!(!app.search_results.open, "the hit was opened");
     }
 
     /// Typing a query while scrolled to the end must not leave the view
