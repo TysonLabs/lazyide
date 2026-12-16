@@ -86,7 +86,6 @@ impl App {
             active_theme_index: default_theme_index,
             help_open: false,
             help_scroll: 0,
-            help_max_scroll: 0,
             tree_expand_btn_rect: Rect::default(),
             tree_collapse_btn_rect: Rect::default(),
             tree_rect: Rect::default(),

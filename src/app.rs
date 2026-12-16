@@ -153,10 +153,9 @@ pub(crate) struct App {
     pub(crate) themes: Vec<Theme>,
     pub(crate) active_theme_index: usize,
     pub(crate) help_open: bool,
-    /// First visible line of the help text, and the largest value that
-    /// still fills the window (set by the last draw).
+    /// First visible line of the help text. Keys move it freely;
+    /// `render_help` clamps it to the text each draw.
     pub(crate) help_scroll: u16,
-    pub(crate) help_max_scroll: u16,
     pub(crate) tree_expand_btn_rect: Rect,
     pub(crate) tree_collapse_btn_rect: Rect,
     pub(crate) tree_rect: Rect,

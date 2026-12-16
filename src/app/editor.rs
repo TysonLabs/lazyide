@@ -557,7 +557,7 @@ impl App {
             (_, KeyCode::PageDown) => self.scroll_help(10),
             (_, KeyCode::PageUp) => self.scroll_help(-10),
             (_, KeyCode::Home) => self.help_scroll = 0,
-            (_, KeyCode::End) => self.help_scroll = self.help_max_scroll,
+            (_, KeyCode::End) => self.help_scroll = u16::MAX,
             _ => {}
         }
         Ok(())
@@ -568,11 +568,10 @@ impl App {
         self.help_scroll = 0;
     }
 
-    /// Move the help text by `lines` (negative is up), within what the last
-    /// draw found scrollable.
-    pub(crate) fn scroll_help(&mut self, lines: i32) {
-        let target = i32::from(self.help_scroll) + lines;
-        self.help_scroll = target.clamp(0, i32::from(self.help_max_scroll)) as u16;
+    /// Move the help text by `lines` (negative is up). The end of the text
+    /// is not known here; `render_help` clamps the position each draw.
+    pub(crate) fn scroll_help(&mut self, lines: i16) {
+        self.help_scroll = self.help_scroll.saturating_add_signed(lines);
     }
 
     pub(crate) fn handle_editor_context_menu_key(&mut self, key: KeyEvent) -> io::Result<()> {

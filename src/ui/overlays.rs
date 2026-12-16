@@ -662,7 +662,6 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
         );
     }
     app.help_scroll = scroll;
-    app.help_max_scroll = max_scroll;
 }
 
 pub(crate) fn render_context_menu(app: &mut App, frame: &mut Frame<'_>) {
@@ -1224,7 +1223,6 @@ mod tests {
         app.open_help();
         let top = screen(&mut app, 24);
         assert!(has(&top, "Keyboard") && !has(&top, last));
-        assert!(app.help_max_scroll > 0);
 
         press(&mut app, KeyCode::Down);
         let one_down = screen(&mut app, 24);
@@ -1257,6 +1255,24 @@ mod tests {
         assert_eq!(top, screen(&mut app, 24));
     }
 
+    /// Input queued behind the key that opens help is handled before the next
+    /// draw, so it must not be clamped by the initial, unmeasured range.
+    #[test]
+    fn help_accepts_scroll_before_its_first_draw() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.open_help();
+        app.handle_help_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE))
+            .expect("key");
+
+        let end = screen(&mut app, 24);
+        assert!(
+            end.iter()
+                .any(|row| row.contains("expand/collapse all folders"))
+        );
+        assert!(app.help_scroll > 0 && app.help_scroll < u16::MAX);
+    }
+
     /// When the help text fits, nothing scrolls.
     #[test]
     fn help_that_fits_does_not_scroll() {
@@ -1264,7 +1280,6 @@ mod tests {
         let mut app = new_app(tmp.path());
         app.open_help();
         let before = screen(&mut app, 90);
-        assert_eq!(app.help_max_scroll, 0);
         assert!(
             before
                 .iter()
@@ -1273,6 +1288,7 @@ mod tests {
         app.handle_help_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
             .expect("key");
         assert_eq!(before, screen(&mut app, 90));
+        assert_eq!(app.help_scroll, 0);
     }
 
     /// The Quick Open title names the key that opens it.
