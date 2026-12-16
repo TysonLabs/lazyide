@@ -33,14 +33,20 @@ impl App {
     }
 
     /// Index of the list item under a click in a bordered picker whose list
-    /// starts `top` rows below `rect.y`. `None` for the border and any rows
-    /// above the list. The list's scroll offset is added, so the result is
-    /// the item the user sees there.
-    fn clicked_list_row(mouse_row: u16, rect: Rect, top: u16, list: &ListState) -> Option<usize> {
+    /// starts `top` rows below `rect.y`. `None` for the border (the right
+    /// border can hold the display-only scrollbar) and any rows above the
+    /// list. The list's scroll offset is added, so the result is the item
+    /// the user sees there.
+    fn clicked_list_row(
+        mouse: MouseEvent,
+        rect: Rect,
+        top: u16,
+        list: &ListState,
+    ) -> Option<usize> {
         let first = rect.y + top;
-        let end = rect.bottom().saturating_sub(1);
-        (mouse_row >= first && mouse_row < end)
-            .then(|| list.offset() + usize::from(mouse_row - first))
+        let in_rows = mouse.row >= first && mouse.row < rect.bottom().saturating_sub(1);
+        let in_columns = mouse.column > rect.x && mouse.column < rect.right().saturating_sub(1);
+        (in_rows && in_columns).then(|| list.offset() + usize::from(mouse.row - first))
     }
 
     fn left_click_outside(mouse: MouseEvent, rect: Rect) -> bool {
@@ -1017,8 +1023,7 @@ impl App {
             return Ok(());
         }
         // Rows start below the border and the query row.
-        let Some(row) = Self::clicked_list_row(mouse.row, self.menu_rect, 2, &self.menu_list)
-        else {
+        let Some(row) = Self::clicked_list_row(mouse, self.menu_rect, 2, &self.menu_list) else {
             return Ok(());
         };
         if row < self.menu_results.len() {
@@ -1055,7 +1060,7 @@ impl App {
             }
             MouseEventKind::Down(MouseButton::Left) => {
                 let row =
-                    Self::clicked_list_row(mouse.row, self.theme_browser_rect, 1, &self.theme_list);
+                    Self::clicked_list_row(mouse, self.theme_browser_rect, 1, &self.theme_list);
                 if let Some(row) = row
                     && row < self.themes.len()
                 {
@@ -1152,7 +1157,7 @@ impl App {
             return Ok(());
         }
         let Some(row) = Self::clicked_list_row(
-            mouse.row,
+            mouse,
             self.search_results_rect,
             1,
             &self.search_results_list,

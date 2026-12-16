@@ -77,7 +77,9 @@ pub(crate) fn render_scroll_list(
     state.select(selected);
     frame.render_stateful_widget(List::new(items), area, state);
     if count > height && height > 0 {
-        let mut bar = ScrollbarState::new(count - height).position(state.offset());
+        // The scrollbar's content length is the number of valid offsets,
+        // including zero and the final `count - height` offset.
+        let mut bar = ScrollbarState::new(count - height + 1).position(state.offset());
         frame.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(None)

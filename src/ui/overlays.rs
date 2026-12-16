@@ -1085,6 +1085,35 @@ mod tests {
         assert!(!border_has_thumb(&mut app, 80));
     }
 
+    /// Even one row of overflow has two scrollbar positions: top and bottom.
+    #[test]
+    fn scrollbar_tracks_single_row_of_overflow() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        open(&mut app, 0);
+        screen(&mut app, 24);
+        let viewport = usize::from(app.menu_rect.height.saturating_sub(3));
+        app.menu_results.truncate(viewport + 1);
+
+        app.menu_index = 0;
+        let top = screen(&mut app, 24);
+        let rect = app.menu_rect;
+        let x = usize::from(rect.right() - 1);
+        let scrollbar = |rows: &[String]| {
+            (rect.y + 2..rect.bottom() - 1)
+                .map(|y| rows[usize::from(y)].chars().nth(x).expect("border cell"))
+                .collect::<Vec<_>>()
+        };
+        let top_bar = scrollbar(&top);
+
+        app.menu_index = app.menu_results.len() - 1;
+        let bottom = screen(&mut app, 24);
+        let bottom_bar = scrollbar(&bottom);
+        assert_ne!(top_bar, bottom_bar);
+        assert_eq!(top_bar.first(), Some(&'█'));
+        assert_eq!(bottom_bar.last(), Some(&'█'));
+    }
+
     /// A click selects the row under the pointer after the list scrolled,
     /// and the border rows select nothing.
     #[test]
@@ -1112,6 +1141,14 @@ mod tests {
         // Third visible row.
         let y = rect.y + 1 + 2;
         assert!(rows[usize::from(y)].contains(&labels[offset + 2]));
+        // The scrollbar is display-only and must not activate that row.
+        let selected = app.theme_index;
+        let mut scrollbar_click = click(y);
+        scrollbar_click.column = rect.right() - 1;
+        app.handle_theme_browser_mouse(scrollbar_click)
+            .expect("mouse");
+        assert!(app.theme_browser_open);
+        assert_eq!(app.theme_index, selected);
         app.handle_theme_browser_mouse(click(y)).expect("mouse");
         assert_eq!(app.theme_index, offset + 2);
         assert!(!app.theme_browser_open);
