@@ -14,8 +14,7 @@ use crate::util::{
 use unicode_width::UnicodeWidthStr;
 
 use super::helpers::{
-    centered_rect, clear_with_shadow, clip_spans_by_columns, help_keybind_line, list_item_style,
-    themed_block,
+    centered_rect, clear_with_shadow, fit_tail, help_keybind_line, list_item_style, themed_block,
 };
 
 pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
@@ -26,14 +25,9 @@ pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
     let block = themed_block(&theme).title("Command Palette");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let query_height = inner.height.min(1);
-    let query_area = Rect::new(inner.x, inner.y, inner.width, query_height);
-    app.menu_results_rect = Rect::new(
-        inner.x,
-        inner.y.saturating_add(query_height),
-        inner.width,
-        inner.height.saturating_sub(query_height),
-    );
+    // The query stays on the first row; the commands scroll below it.
+    let (query_area, list_area) = split_top_rows(inner, 1);
+    app.menu_results_rect = list_area;
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
@@ -81,6 +75,15 @@ pub(crate) fn render_menu(app: &mut App, frame: &mut Frame<'_>) {
     app.menu_results_rect = app.menu_list_state.area;
 }
 
+/// `area` split into its first `rows` rows and the rest.
+fn split_top_rows(area: Rect, rows: u16) -> (Rect, Rect) {
+    let top = rows.min(area.height);
+    (
+        Rect::new(area.x, area.y, area.width, top),
+        Rect::new(area.x, area.y + top, area.width, area.height - top),
+    )
+}
+
 pub(crate) fn render_theme_browser(app: &mut App, frame: &mut Frame<'_>) {
     let theme = app.active_theme().clone();
     let area = centered_rect(62, 70, frame.area());
@@ -120,22 +123,21 @@ pub(crate) fn render_file_picker(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(72, 65, frame.area());
     app.file_picker_rect = area;
     clear_with_shadow(frame, area, &theme);
-    let block = themed_block(&theme).title(format!("Quick Open ({}+P)", primary_mod_label()));
+    let block = themed_block(&theme)
+        .title(format!(
+            "Quick Open ({})",
+            app.keybinds.display_for(KeyAction::QuickOpen)
+        ))
+        .style(Style::default().fg(theme.fg).bg(theme.bg_alt));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let query_height = inner.height.min(1);
+    let (query_area, results) = split_top_rows(inner, 1);
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled("Query: ", Style::default().fg(theme.fg_muted)),
             Span::styled(app.file_picker_query.clone(), Style::default().fg(theme.fg)),
         ])),
-        Rect::new(inner.x, inner.y, inner.width, query_height),
-    );
-    let results = Rect::new(
-        inner.x,
-        inner.y.saturating_add(query_height),
-        inner.width,
-        inner.height.saturating_sub(query_height),
+        query_area,
     );
     app.file_picker_index = app
         .file_picker_index
@@ -148,7 +150,10 @@ pub(crate) fn render_file_picker(app: &mut App, frame: &mut Frame<'_>) {
             .enumerate()
             .map(|(idx, path)| {
                 ListItem::new(Line::from(Span::styled(
-                    relative_path(&app.root, path).display().to_string(),
+                    fit_tail(
+                        &relative_path(&app.root, path).display().to_string(),
+                        usize::from(results.width.saturating_sub(1)),
+                    ),
                     list_item_style(idx == app.file_picker_index, &theme),
                 )))
             })
@@ -617,32 +622,19 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
         Line::from(""),
     ];
 
-    let block = themed_block(&theme).title(" Help (↑/↓, PgUp/PgDn, Esc close) ");
+    let block = themed_block(&theme)
+        .title(" Help (↑/↓ scroll, PgUp/PgDn, Esc close) ")
+        .style(Style::default().bg(theme.bg_alt));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    // Wrap styled help lines into physical rows before scrolling. Reserve the
-    // scrollbar column up front so wrapping doesn't change when it appears.
-    let width = usize::from(inner.width.saturating_sub(1)).max(1);
-    let mut rows = Vec::new();
-    for line in lines {
-        for start in (0..line.width().max(1)).step_by(width) {
-            rows.push(ListItem::new(Line::from(clip_spans_by_columns(
-                line.spans.clone(),
-                start,
-                width,
-            ))));
-        }
-    }
-    app.help_line_count = rows.len();
-    app.help_index = app.help_index.min(rows.len().saturating_sub(1));
-    app.help_list.render(
-        frame,
-        List::new(rows),
-        inner,
-        app.help_line_count,
-        app.help_index,
-        &theme,
-    );
+    let paragraph = Paragraph::new(lines)
+        .wrap(Wrap { trim: true })
+        .style(Style::default().fg(theme.fg).bg(theme.bg_alt));
+    // Preserve upstream's wrapped-line scrolling while retaining our mouse
+    // scrollbar. Measure before clamping so End works before the first draw.
+    (app.help_line_count, app.help_scroll) =
+        app.help_list
+            .render_paragraph(frame, paragraph, inner, app.help_scroll, &theme);
 }
 
 pub(crate) fn render_context_menu(app: &mut App, frame: &mut Frame<'_>) {
@@ -966,4 +958,341 @@ pub(crate) fn render_diff_view(app: &mut App, frame: &mut Frame<'_>) {
         .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
         .block(themed_block(&theme).title(title));
     frame.render_widget(body, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::App;
+    use crate::tab::ProjectSearchHit;
+    use ratatui::crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use ratatui::{Terminal, backend::TestBackend};
+
+    const W: u16 = 100;
+
+    fn screen(app: &mut App, height: u16) -> Vec<String> {
+        let mut term = Terminal::new(TestBackend::new(W, height)).expect("terminal");
+        term.draw(|f| crate::ui::draw(app, f)).expect("draw");
+        let buf = term.backend().buffer();
+        (0..height)
+            .map(|y| (0..W).map(|x| buf[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    fn key(app: &mut App, kind: usize, code: KeyCode) {
+        let key = KeyEvent::new(code, KeyModifiers::NONE);
+        match kind {
+            0 => app.handle_menu_key(key),
+            1 => app.handle_theme_browser_key(key),
+            2 => app.handle_file_picker_key(key),
+            _ => app.handle_search_results_key(key),
+        }
+        .expect("key");
+    }
+
+    /// Open picker `kind` with more rows than fit on a 24-row terminal.
+    /// Returns the label of every row, in order.
+    fn open(app: &mut App, kind: usize) -> Vec<String> {
+        let files: Vec<_> = (0..60)
+            .map(|i| app.root.join(format!("dir/file-{i:02}.txt")))
+            .collect();
+        match kind {
+            0 => {
+                app.open_command_palette();
+                app.menu_results
+                    .iter()
+                    .map(|a| crate::util::command_action_label(*a).to_string())
+                    .collect()
+            }
+            1 => {
+                app.theme_browser_open = true;
+                app.theme_index = 0;
+                app.themes
+                    .iter()
+                    .map(|t| format!("{} [{}]", t.name, t.theme_type))
+                    .collect()
+            }
+            2 => {
+                app.file_picker_open = true;
+                app.file_picker_results = files;
+                (0..60).map(|i| format!("dir/file-{i:02}.txt")).collect()
+            }
+            _ => {
+                app.search_results.open = true;
+                app.search_results.results = files
+                    .into_iter()
+                    .map(|path| ProjectSearchHit {
+                        path,
+                        line: 7,
+                        preview: "hit".into(),
+                    })
+                    .collect();
+                (0..60).map(|i| format!("dir/file-{i:02}.txt:7")).collect()
+            }
+        }
+    }
+
+    fn new_app(root: &std::path::Path) -> App {
+        App::new(root.to_path_buf()).expect("app")
+    }
+
+    /// The selected row is on screen at every step, down the whole list and
+    /// back up, in all four pickers (issue #74).
+    #[test]
+    fn selection_stays_visible_in_every_picker() {
+        for kind in 0..4 {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let mut app = new_app(tmp.path());
+            let labels = open(&mut app, kind);
+            assert!(labels.len() > 20, "kind {kind}: list must not fit 24 rows");
+            let steps = (0..labels.len()).chain((0..labels.len() - 1).rev());
+            let mut previous = 0;
+            for i in steps {
+                if i > previous {
+                    key(&mut app, kind, KeyCode::Down);
+                } else if i < previous {
+                    key(&mut app, kind, KeyCode::Up);
+                }
+                previous = i;
+                let rows = screen(&mut app, 24);
+                assert!(
+                    rows.iter().any(|r| r.contains(&labels[i])),
+                    "kind {kind}: row {i} '{}' is selected but not on screen",
+                    labels[i]
+                );
+            }
+        }
+    }
+
+    /// A list longer than its window shows a scrollbar thumb on the right
+    /// border; a list that fits shows the plain border.
+    #[test]
+    fn scrollbar_only_when_the_list_does_not_fit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        open(&mut app, 0);
+        let border_has_thumb = |app: &mut App, height: u16| {
+            let rows = screen(app, height);
+            let x = usize::from(app.menu_list_state.bar.x);
+            rows.iter().any(|r| r.chars().nth(x) == Some('┃'))
+        };
+        assert!(border_has_thumb(&mut app, 24));
+        assert!(!border_has_thumb(&mut app, 80));
+    }
+
+    /// Even one row of overflow has two scrollbar positions: top and bottom.
+    #[test]
+    fn scrollbar_tracks_single_row_of_overflow() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        open(&mut app, 0);
+        screen(&mut app, 24);
+        let viewport = usize::from(app.menu_rect.height.saturating_sub(3));
+        app.menu_results.truncate(viewport + 1);
+
+        app.menu_index = 0;
+        let top = screen(&mut app, 24);
+        let rect = app.menu_rect;
+        let x = usize::from(app.menu_list_state.bar.x);
+        let scrollbar = |rows: &[String]| {
+            (rect.y + 2..rect.bottom() - 1)
+                .map(|y| rows[usize::from(y)].chars().nth(x).expect("border cell"))
+                .collect::<Vec<_>>()
+        };
+        let top_bar = scrollbar(&top);
+
+        app.menu_index = app.menu_results.len() - 1;
+        let bottom = screen(&mut app, 24);
+        let bottom_bar = scrollbar(&bottom);
+        assert_ne!(top_bar, bottom_bar);
+        assert_eq!(top_bar.first(), Some(&'┃'));
+        assert_eq!(bottom_bar.last(), Some(&'┃'));
+    }
+
+    /// A click selects the row under the pointer after the list scrolled,
+    /// and the border rows and columns (the scrollbar) select nothing.
+    /// Uses the search results: its click opens a file and saves no
+    /// settings, so the test cannot touch the user's state file.
+    #[test]
+    fn click_after_scrolling_picks_the_row_under_the_pointer() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        let labels = open(&mut app, 3);
+        std::fs::create_dir(tmp.path().join("dir")).expect("dir");
+        for hit in &app.search_results.results {
+            std::fs::write(&hit.path, "one\n").expect("file");
+        }
+        for _ in 0..labels.len() - 1 {
+            key(&mut app, 3, KeyCode::Down);
+        }
+        let rows = screen(&mut app, 24);
+        let offset = app.search_results_list.offset();
+        assert!(offset > 0, "the list scrolled");
+        let rect = app.search_results_rect;
+        let click = |column: u16, row: u16| MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let selected = app.search_results.index;
+        // Third visible row.
+        let y = rect.y + 1 + 2;
+        assert!(rows[usize::from(y)].contains(&labels[offset + 2]));
+        // The bottom border and the scrollbar column are not rows.
+        for (column, row) in [(rect.x + 3, rect.bottom() - 1), (rect.right() - 1, y)] {
+            app.handle_search_results_mouse(click(column, row))
+                .expect("mouse");
+            assert!(app.search_results.open);
+            assert_eq!(app.search_results.index, selected);
+        }
+        app.handle_search_results_mouse(click(rect.x + 3, y))
+            .expect("mouse");
+        assert_eq!(app.search_results.index, offset + 2);
+        assert!(!app.search_results.open, "the hit was opened");
+    }
+
+    /// Typing a query while scrolled to the end must not leave the view
+    /// scrolled past the shorter result list.
+    #[test]
+    fn shrinking_results_resets_the_view() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        let labels = open(&mut app, 0);
+        for _ in 0..labels.len() - 1 {
+            key(&mut app, 0, KeyCode::Down);
+        }
+        screen(&mut app, 24);
+        assert!(app.menu_list_state.offset() > 0);
+        for c in "split".chars() {
+            key(&mut app, 0, KeyCode::Char(c));
+        }
+        let rows = screen(&mut app, 24);
+        assert_eq!(app.menu_list_state.offset(), 0);
+        assert!(app.menu_results.len() >= 2);
+        for action in app.menu_results.clone() {
+            let label = crate::util::command_action_label(action);
+            assert!(rows.iter().any(|r| r.contains(label)), "{label}");
+        }
+        // The first result sits directly under the query row.
+        let first = crate::util::command_action_label(app.menu_results[0]);
+        let y = usize::from(app.menu_rect.y + 2);
+        assert!(rows[y].contains(first), "{}", rows[y]);
+    }
+
+    /// On a short terminal the help text scrolls: the first Down moves the
+    /// view, End shows the last line, and scrolling stops there.
+    #[test]
+    fn help_scrolls_on_a_short_terminal() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        let press = |app: &mut App, code| {
+            app.handle_help_key(KeyEvent::new(code, KeyModifiers::NONE))
+                .expect("key");
+        };
+        let last = "expand/collapse all folders";
+        let has = |rows: &[String], text: &str| rows.iter().any(|r| r.contains(text));
+        app.open_help();
+        let top = screen(&mut app, 24);
+        assert!(has(&top, "Keyboard") && !has(&top, last));
+
+        press(&mut app, KeyCode::Down);
+        let one_down = screen(&mut app, 24);
+        assert_ne!(top, one_down, "the first Down moves the view");
+        assert!(!has(&one_down, "Keyboard"));
+
+        press(&mut app, KeyCode::End);
+        let end = screen(&mut app, 24);
+        assert!(has(&end, last));
+        for _ in 0..50 {
+            press(&mut app, KeyCode::PageDown);
+        }
+        assert_eq!(end, screen(&mut app, 24), "no scrolling past the end");
+
+        press(&mut app, KeyCode::Home);
+        assert_eq!(top, screen(&mut app, 24));
+
+        // A taller terminal after scrolling: the text fits, so it shows
+        // from the top with no blank window.
+        press(&mut app, KeyCode::End);
+        let tall = screen(&mut app, 90);
+        assert_eq!(app.help_scroll, 0);
+        assert!(has(&tall, "Keyboard") && has(&tall, last));
+
+        // Reopening starts at the top again.
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.help_open);
+        app.open_help();
+        assert_eq!(top, screen(&mut app, 24));
+    }
+
+    /// Input queued behind the key that opens help is handled before the next
+    /// draw, so it must not be clamped by the initial, unmeasured range.
+    #[test]
+    fn help_accepts_scroll_before_its_first_draw() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.open_help();
+        app.handle_help_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE))
+            .expect("key");
+
+        let end = screen(&mut app, 24);
+        assert!(
+            end.iter()
+                .any(|row| row.contains("expand/collapse all folders"))
+        );
+        assert!(app.help_scroll > 0 && app.help_scroll < u16::MAX);
+    }
+
+    /// When the help text fits, nothing scrolls.
+    #[test]
+    fn help_that_fits_does_not_scroll() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.open_help();
+        let before = screen(&mut app, 90);
+        assert!(
+            before
+                .iter()
+                .any(|r| r.contains("expand/collapse all folders"))
+        );
+        app.handle_help_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .expect("key");
+        assert_eq!(before, screen(&mut app, 90));
+        assert_eq!(app.help_scroll, 0);
+    }
+
+    /// The Quick Open title names the key that opens it.
+    #[test]
+    fn quick_open_title_shows_its_key() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        app.file_picker_open = true;
+        let key = app
+            .keybinds
+            .display_for(crate::keybinds::KeyAction::QuickOpen);
+        assert!(!key.is_empty());
+        let rows = screen(&mut app, 24);
+        let title = format!("Quick Open ({key})");
+        assert!(rows.iter().any(|r| r.contains(&title)), "{title}");
+    }
+
+    /// Quick Open keeps the file name of a path that is wider than the list.
+    #[test]
+    fn quick_open_keeps_the_file_name_of_a_long_path() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut app = new_app(tmp.path());
+        let deep = "very-long-directory-name/".repeat(8);
+        app.file_picker_open = true;
+        app.file_picker_results = vec![
+            app.root.join(format!("{deep}alpha.rs")),
+            app.root.join(format!("{deep}beta.rs")),
+        ];
+        let rows = screen(&mut app, 24);
+        assert!(rows.iter().any(|r| r.contains("/alpha.rs")));
+        assert!(rows.iter().any(|r| r.contains("/beta.rs")));
+        assert!(rows.iter().any(|r| r.contains('…')));
+    }
 }

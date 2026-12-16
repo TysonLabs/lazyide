@@ -1124,13 +1124,13 @@ impl App {
     }
 
     pub(crate) fn handle_help_mouse(&mut self, mouse: MouseEvent) -> io::Result<()> {
-        if let Some(event) = self
-            .help_list
-            .mouse(mouse, self.help_line_count, self.help_index)
+        if let Some(event) =
+            self.help_list
+                .mouse(mouse, self.help_line_count, usize::from(self.help_scroll))
         {
-            self.help_index = match event {
-                ListMouse::Select(index) | ListMouse::Activate(index) => index,
-            };
+            if let ListMouse::Select(offset) = event {
+                self.help_scroll = to_u16_saturating(offset);
+            }
         } else if Self::left_click_outside(mouse, self.help_rect) {
             self.help_open = false;
         }

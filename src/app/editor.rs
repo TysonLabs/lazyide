@@ -552,31 +552,28 @@ impl App {
             _ if is_help_key => {
                 self.help_open = false;
             }
-            (_, KeyCode::Down) | (_, KeyCode::Char('j')) => {
-                self.help_index = self
-                    .help_index
-                    .saturating_add(1)
-                    .min(self.help_line_count.saturating_sub(1));
-            }
-            (_, KeyCode::Up) | (_, KeyCode::Char('k')) => {
-                self.help_index = self.help_index.saturating_sub(1);
-            }
-            (_, KeyCode::PageDown) => {
-                self.help_index = self
-                    .help_index
-                    .saturating_add(usize::from(self.help_list.area.height).max(1))
-                    .min(self.help_line_count.saturating_sub(1));
-            }
-            (_, KeyCode::PageUp) => {
-                self.help_index = self
-                    .help_index
-                    .saturating_sub(usize::from(self.help_list.area.height).max(1));
-            }
-            (_, KeyCode::Home) => self.help_index = 0,
-            (_, KeyCode::End) => self.help_index = self.help_line_count.saturating_sub(1),
+            (_, KeyCode::Down) | (_, KeyCode::Char('j')) => self.scroll_help(1),
+            (_, KeyCode::Up) | (_, KeyCode::Char('k')) => self.scroll_help(-1),
+            (_, KeyCode::PageDown) => self.scroll_help(10),
+            (_, KeyCode::PageUp) => self.scroll_help(-10),
+            (_, KeyCode::Home) => self.help_scroll = 0,
+            (_, KeyCode::End) => self.help_scroll = u16::MAX,
             _ => {}
         }
         Ok(())
+    }
+
+    pub(crate) fn open_help(&mut self) {
+        self.help_open = true;
+        self.help_scroll = 0;
+        self.help_line_count = 0;
+        self.help_list = Default::default();
+    }
+
+    /// Move the help text by `lines` (negative is up). The end of the text
+    /// is not known here; `render_help` clamps the position each draw.
+    pub(crate) fn scroll_help(&mut self, lines: i16) {
+        self.help_scroll = self.help_scroll.saturating_add_signed(lines);
     }
 
     pub(crate) fn handle_editor_context_menu_key(&mut self, key: KeyEvent) -> io::Result<()> {

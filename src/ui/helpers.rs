@@ -3,6 +3,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::theme::Theme;
 
@@ -51,6 +52,28 @@ pub(crate) fn list_item_style(selected: bool, theme: &Theme) -> Style {
     } else {
         Style::default().fg(theme.fg)
     }
+}
+
+/// `s` cut to `width` display columns from the left, so the end (a file
+/// name) stays visible: `…rs/deep/file.rs`.
+pub(crate) fn fit_tail(s: &str, width: usize) -> String {
+    if s.width() <= width {
+        return s.to_string();
+    }
+    let mut used = 1; // the ellipsis
+    let mut start = s.len();
+    for (i, ch) in s.char_indices().rev() {
+        let w = ch.width().unwrap_or(0);
+        if used + w > width {
+            break;
+        }
+        used += w;
+        start = i;
+    }
+    if width == 0 {
+        return String::new();
+    }
+    format!("…{}", &s[start..])
 }
 
 pub(crate) fn themed_block(theme: &Theme) -> Block<'static> {
@@ -278,6 +301,20 @@ pub(crate) fn apply_indent_guides(
         result.push(Span::styled(current_text, current_style));
     }
     result
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::fit_tail;
+
+    #[test]
+    fn fit_tail_keeps_the_end() {
+        assert_eq!(fit_tail("src/main.rs", 20), "src/main.rs");
+        assert_eq!(fit_tail("src/app/core.rs", 8), "…core.rs");
+        assert_eq!(fit_tail("日本語.txt", 7), "…語.txt");
+        assert_eq!(fit_tail("abc", 1), "…");
+        assert_eq!(fit_tail("abc", 0), "");
+    }
 }
 
 #[cfg(test)]

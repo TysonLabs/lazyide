@@ -39,6 +39,41 @@ impl ScrollList {
         index: usize,
         theme: &Theme,
     ) {
+        self.layout(area, count);
+        // Preserve upstream's stale-offset clamp after filtering or resizing.
+        *self.state.offset_mut() = self
+            .offset()
+            .min(count.saturating_sub(usize::from(area.height)));
+        self.state
+            .select((count > 0).then_some(index.min(count.saturating_sub(1))));
+        frame.render_stateful_widget(list, self.area, &mut self.state);
+        self.render_bar(frame, count, theme);
+    }
+
+    /// Wrapped text scrolls by physical lines, independently of a selected row.
+    pub(crate) fn render_paragraph(
+        &mut self,
+        frame: &mut Frame<'_>,
+        paragraph: Paragraph<'_>,
+        area: Rect,
+        offset: u16,
+        theme: &Theme,
+    ) -> (usize, u16) {
+        let mut count = paragraph.line_count(area.width);
+        if count > usize::from(area.height) && area.width >= 2 {
+            count = paragraph.line_count(area.width - 1);
+        }
+        self.layout(area, count);
+        let max = count.saturating_sub(usize::from(area.height));
+        let scroll = offset.min(crate::util::to_u16_saturating(max));
+        self.state.select(None);
+        *self.state.offset_mut() = usize::from(scroll);
+        frame.render_widget(paragraph.scroll((scroll, 0)), self.area);
+        self.render_bar(frame, count, theme);
+        (count, scroll)
+    }
+
+    fn layout(&mut self, area: Rect, count: usize) {
         self.area = area;
         self.bar = Rect::default();
         if count > usize::from(area.height) && area.height > 0 && area.width >= 2 {
@@ -47,9 +82,9 @@ impl ScrollList {
         } else {
             self.drag_grab = None;
         }
-        self.state
-            .select((count > 0).then_some(index.min(count.saturating_sub(1))));
-        frame.render_stateful_widget(list, self.area, &mut self.state);
+    }
+
+    fn render_bar(&self, frame: &mut Frame<'_>, count: usize, theme: &Theme) {
         if self.bar.height > 0 {
             let (start, size) = self.thumb(count);
             for row in 0..self.bar.height {

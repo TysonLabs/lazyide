@@ -84,9 +84,9 @@ impl App {
             active_theme_index: default_theme_index,
             help_open: false,
             help_list: Default::default(),
-            help_index: 0,
             help_line_count: 0,
             help_rect: Rect::default(),
+            help_scroll: 0,
             tree_expand_btn_rect: Rect::default(),
             tree_collapse_btn_rect: Rect::default(),
             tree_rect: Rect::default(),
@@ -525,12 +525,6 @@ impl App {
     pub(crate) fn open_replace_prompt(&mut self) {
         self.open_find_prompt();
         self.replace_after_find = true;
-    }
-
-    pub(crate) fn open_help(&mut self) {
-        self.help_open = true;
-        self.help_index = 0;
-        self.help_list = Default::default();
     }
 
     pub(crate) fn open_command_palette(&mut self) {

@@ -65,7 +65,11 @@ fn state(app: &App, kind: usize) -> (&ScrollList, usize, usize) {
             app.keybind_editor.index,
             app.keybind_editor.actions.len(),
         ),
-        3 => (&app.help_list, app.help_index, app.help_line_count),
+        3 => (
+            &app.help_list,
+            usize::from(app.help_scroll),
+            app.help_line_count,
+        ),
         _ => unreachable!(),
     }
 }
@@ -120,7 +124,12 @@ fn nested_lists_keyboard_navigation_always_displays_selection() {
             render(&mut app, &mut term, kind);
             assert_visible(&app, &term, kind);
         }
-        assert_eq!(state(&app, kind).1, count - 1);
+        let expected = if kind == 3 {
+            count.saturating_sub(usize::from(app.help_list.area.height))
+        } else {
+            count - 1
+        };
+        assert_eq!(state(&app, kind).1, expected);
         assert!(state(&app, kind).0.offset() > 0);
         for _ in 0..count + 3 {
             app.handle_key(key(KeyCode::Up)).unwrap();
@@ -300,15 +309,18 @@ fn help_home_end_and_page_navigation_reaches_last_content() {
     render(&mut app, &mut term, 3);
     app.handle_key(key(KeyCode::End)).unwrap();
     render(&mut app, &mut term, 3);
-    assert_eq!(app.help_index, app.help_line_count - 1);
+    let max_scroll = app
+        .help_line_count
+        .saturating_sub(usize::from(app.help_list.area.height));
+    assert_eq!(usize::from(app.help_scroll), max_scroll);
     assert_visible(&app, &term, 3);
     app.handle_key(key(KeyCode::PageUp)).unwrap();
-    assert!(app.help_index < app.help_line_count - 1);
+    assert!(usize::from(app.help_scroll) < max_scroll);
     app.handle_key(key(KeyCode::Home)).unwrap();
     render(&mut app, &mut term, 3);
     assert_eq!(app.help_list.offset(), 0);
     app.handle_key(key(KeyCode::PageDown)).unwrap();
-    assert!(app.help_index > 0);
+    assert!(app.help_scroll > 0);
     app.handle_key(key(KeyCode::Esc)).unwrap();
     assert!(!app.help_open);
 }

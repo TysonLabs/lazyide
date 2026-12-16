@@ -153,9 +153,10 @@ pub(crate) struct App {
     pub(crate) active_theme_index: usize,
     pub(crate) help_open: bool,
     pub(crate) help_list: ScrollList,
-    pub(crate) help_index: usize,
     pub(crate) help_line_count: usize,
     pub(crate) help_rect: Rect,
+    /// First visible wrapped line, clamped by rendering after measurement.
+    pub(crate) help_scroll: u16,
     pub(crate) tree_expand_btn_rect: Rect,
     pub(crate) tree_collapse_btn_rect: Rect,
     pub(crate) tree_rect: Rect,
