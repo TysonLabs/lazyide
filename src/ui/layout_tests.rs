@@ -300,6 +300,10 @@ fn status_bar_names_the_file_format() {
         ("x.css", "CSS"),
         ("x.sh", "Shell"),
         ("x.go", "Go"),
+        ("x.c", "C"),
+        ("x.h", "C"),
+        ("x.cpp", "C++"),
+        ("x.hpp", "C++"),
         ("x.txt", "Plain Text"),
         ("Makefile", "Plain Text"),
     ] {

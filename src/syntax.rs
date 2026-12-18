@@ -11,6 +11,7 @@ pub(crate) enum SyntaxLang {
     Python,
     JsTs,
     Go,
+    C,
     Php,
     Css,
     HtmlXml,
@@ -32,6 +33,8 @@ pub(crate) fn syntax_lang_for_path(path: Option<&Path>) -> SyntaxLang {
         "py" | "pyi" => SyntaxLang::Python,
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" => SyntaxLang::JsTs,
         "go" => SyntaxLang::Go,
+        // C++ shares the C highlighter: C keywords, comments, strings and directives.
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => SyntaxLang::C,
         "php" | "phtml" => SyntaxLang::Php,
         "css" | "scss" | "sass" | "less" => SyntaxLang::Css,
         "html" | "htm" | "xml" | "svg" | "xhtml" | "vue" | "svelte" | "astro" | "jsp" | "erb"
@@ -158,6 +161,13 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
             "grid",
             "flex",
         ],
+        SyntaxLang::C => &[
+            "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
+            "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
+            "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct",
+            "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true",
+            "false", "NULL",
+        ],
         SyntaxLang::Shell => &[
             "if", "then", "else", "fi", "for", "do", "done", "while", "case", "esac", "function",
             "export", "local",
@@ -168,7 +178,7 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
 
 pub(crate) fn comment_start_for_lang(lang: SyntaxLang) -> Option<&'static str> {
     match lang {
-        SyntaxLang::Rust | SyntaxLang::JsTs | SyntaxLang::Go => Some("//"),
+        SyntaxLang::Rust | SyntaxLang::JsTs | SyntaxLang::Go | SyntaxLang::C => Some("//"),
         SyntaxLang::Php | SyntaxLang::Css => Some("/*"),
         SyntaxLang::Python | SyntaxLang::Shell => Some("#"),
         SyntaxLang::HtmlXml | SyntaxLang::Json | SyntaxLang::Markdown | SyntaxLang::Plain => None,
@@ -276,9 +286,37 @@ pub(crate) fn highlight_line(
     if is_block_comment_lang && (trimmed.starts_with('*') || trimmed.starts_with("*/")) {
         return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
     }
+    if lang == SyntaxLang::C {
+        // The same heuristic, but `*p = 1;` is code: only ` * text`, a bare `*` and `*/` count.
+        if trimmed == "*" || trimmed.starts_with("* ") || trimmed.starts_with("*/") {
+            return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
+        }
+        // Preprocessor directive: `#include`, `#define`, `# ifdef`. The rest of
+        // the line is highlighted as code, except the `<file>` of an include.
+        if let Some(after_hash) = trimmed.strip_prefix('#') {
+            let name = after_hash.trim_start();
+            let name_len = name
+                .bytes()
+                .take_while(|b| b.is_ascii_alphabetic())
+                .count();
+            i = line.len() - name.len() + name_len;
+            spans.push(Span::styled(line[..i].to_string(), heading_style));
+            let rest = &line[i..];
+            if &name[..name_len] == "include"
+                && rest.trim_start().starts_with('<')
+                && let Some(close) = rest.find('>')
+            {
+                let open = rest.len() - rest.trim_start().len();
+                spans.push(Span::styled(rest[..open].to_string(), base));
+                spans.push(Span::styled(rest[open..=close].to_string(), string_style));
+                i += close + 1;
+            }
+        }
+    }
     while i < bytes.len() {
         if let Some(comment) = comment_start_for_lang(lang) {
-            if comment == "/*" && line[i..].starts_with("/*") {
+            // C has both forms: `//` is its toggle prefix, `/* */` is styled here too.
+            if (comment == "/*" || lang == SyntaxLang::C) && line[i..].starts_with("/*") {
                 // Style only the block segment when it closes on this line.
                 if let Some(close_rel) = line[i + 2..].find("*/") {
                     let end = i + 2 + close_rel + 2;
@@ -318,7 +356,12 @@ pub(crate) fn highlight_line(
             i += ch.len_utf8();
             while i < bytes.len() {
                 let c = line[i..].chars().next().unwrap_or('\0');
-                if c.is_ascii_digit() || c == '_' || c == '.' {
+                // C: keep `0x1F`, `10UL` and `1.5f` as one number.
+                if c.is_ascii_digit()
+                    || c == '_'
+                    || c == '.'
+                    || (lang == SyntaxLang::C && c.is_ascii_alphanumeric())
+                {
                     i += c.len_utf8();
                 } else {
                     break;
@@ -671,6 +714,114 @@ mod syntax_and_lang_tests {
         assert_eq!(comment_start_for_lang(SyntaxLang::Rust), Some("//"));
         assert_eq!(comment_start_for_lang(SyntaxLang::JsTs), Some("//"));
         assert_eq!(comment_start_for_lang(SyntaxLang::Go), Some("//"));
+    }
+
+    fn c_line(line: &str) -> Vec<(String, Style)> {
+        highlight_line(line, SyntaxLang::C, &create_test_theme(), 0, &BC)
+            .spans
+            .iter()
+            .map(|s| (s.content.to_string(), s.style))
+            .collect()
+    }
+
+    /// The style of the span that is exactly `text`.
+    fn c_style(line: &str, text: &str) -> Style {
+        let spans = c_line(line);
+        spans
+            .iter()
+            .find(|(content, _)| content == text)
+            .unwrap_or_else(|| panic!("no span {text:?} in {spans:?}"))
+            .1
+    }
+
+    #[test]
+    fn c_and_cpp_files_use_the_c_highlighter() {
+        for file in &[
+            "main.c", "util.h", "MAIN.C", "a.cc", "a.cpp", "a.cxx", "a.hpp", "a.hh", "a.hxx",
+        ] {
+            assert_eq!(
+                syntax_lang_for_path(Some(Path::new(file))),
+                SyntaxLang::C,
+                "{file}"
+            );
+            assert_eq!(comment_prefix_for_path(Path::new(file)), Some("//"), "{file}");
+        }
+    }
+
+    #[test]
+    fn c_keywords_strings_chars_and_numbers_are_styled() {
+        let theme = create_test_theme();
+        let keyword = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let string = Style::default().fg(theme.syntax_string);
+        let number = Style::default().fg(theme.syntax_number);
+        let base = Style::default().fg(theme.fg);
+        let line = "static unsigned int n = 0x1F + 10UL; char c = 'a'; puts(\"hi\");";
+        for word in ["static", "unsigned", "int", "char"] {
+            assert_eq!(c_style(line, word), keyword, "{word}");
+        }
+        assert_eq!(c_style(line, "n"), base);
+        assert_eq!(c_style(line, "puts"), base);
+        assert_eq!(c_style(line, "0x1F"), number);
+        assert_eq!(c_style(line, "10UL"), number);
+        assert_eq!(c_style(line, "'a'"), string);
+        assert_eq!(c_style(line, "\"hi\""), string);
+        // The wider number rule is for C only.
+        let go = highlight_line("x := 10UL", SyntaxLang::Go, &theme, 0, &BC);
+        assert!(go.spans.iter().any(|s| s.content == "10"));
+    }
+
+    #[test]
+    fn c_comments_are_styled_in_both_forms() {
+        let comment = Style::default().fg(create_test_theme().comment);
+        assert_eq!(c_style("x = 1; // set x", "// set x"), comment);
+        assert_eq!(c_style("x = /* one */ 1;", "/* one */"), comment);
+        assert_ne!(c_style("x = /* one */ 1;", "1"), comment);
+        assert_eq!(c_style("/* open", "/* open"), comment);
+        for line in [" * middle of a block", " *", " */"] {
+            assert_eq!(c_line(line), vec![(line.to_string(), comment)], "{line}");
+        }
+    }
+
+    #[test]
+    fn c_pointer_lines_are_not_comments() {
+        let comment = Style::default().fg(create_test_theme().comment);
+        for line in ["*p = 1;", "    *out++ = c;", "**pp = NULL;"] {
+            assert!(
+                c_line(line).iter().all(|(_, style)| *style != comment),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn c_preprocessor_lines_are_styled() {
+        let theme = create_test_theme();
+        let directive = Style::default()
+            .fg(theme.syntax_tag)
+            .add_modifier(Modifier::BOLD);
+        let string = Style::default().fg(theme.syntax_string);
+        let number = Style::default().fg(theme.syntax_number);
+        let comment = Style::default().fg(theme.comment);
+
+        assert_eq!(c_style("#include <stdio.h>", "#include"), directive);
+        assert_eq!(c_style("#include <stdio.h>", "<stdio.h>"), string);
+        assert_eq!(c_style("#include \"util.h\"", "\"util.h\""), string);
+        assert_eq!(c_style("#define MAX 64 // cap", "#define"), directive);
+        assert_eq!(c_style("#define MAX 64 // cap", "64"), number);
+        assert_eq!(c_style("#define MAX 64 // cap", "// cap"), comment);
+        assert_eq!(c_style("  #  ifdef DEBUG", "  #  ifdef"), directive);
+        assert_eq!(c_style("#endif", "#endif"), directive);
+        assert_eq!(c_style("#", "#"), directive);
+        // Every line keeps all of its text.
+        for line in ["#include <stdio.h> // io", "#include <broken", "#if a < b"] {
+            let text: String = c_line(line).into_iter().map(|(t, _)| t).collect();
+            assert_eq!(text, line);
+        }
+        // Not a directive in other languages.
+        let rust = highlight_line("#include <x>", SyntaxLang::Rust, &theme, 0, &BC);
+        assert!(rust.spans.iter().all(|s| s.style != directive));
     }
 
     #[test]

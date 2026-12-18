@@ -125,11 +125,13 @@ impl Tab {
             "xml" | "svg" => "XML",
             "scss" | "sass" => "Sass",
             "less" => "Less",
+            "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => "C++",
             _ => match self.syntax_lang() {
                 SyntaxLang::Rust => "Rust",
                 SyntaxLang::Python => "Python",
                 SyntaxLang::JsTs => "JavaScript",
                 SyntaxLang::Go => "Go",
+                SyntaxLang::C => "C",
                 SyntaxLang::Php => "PHP",
                 SyntaxLang::Css => "CSS",
                 SyntaxLang::HtmlXml => "HTML",

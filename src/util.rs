@@ -152,9 +152,7 @@ pub(crate) fn comment_prefix_for_path(path: &Path) -> Option<&'static str> {
             .to_ascii_lowercase()
             .as_str()
         {
-            "java" | "c" | "h" | "cpp" | "hpp" | "cs" | "swift" | "kt" | "kts" | "scala" => {
-                Some("//")
-            }
+            "java" | "cs" | "swift" | "kt" | "kts" | "scala" => Some("//"),
             "yaml" | "yml" | "toml" | "rb" | "pl" | "conf" | "ini" => Some("#"),
             "sql" | "lua" => Some("--"),
             _ => None,
@@ -1130,6 +1128,26 @@ mod fold_and_selection_tests {
         let (ranges, _) = compute_fold_ranges(&lines, SyntaxLang::Go);
         assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 2));
         assert!(ranges.iter().any(|r| r.start_line == 4 && r.end_line == 6));
+    }
+
+    #[test]
+    fn test_fold_ranges_c_blocks() {
+        let lines: Vec<String> = [
+            "#include <stdio.h>",
+            "",
+            "int main(void) {",
+            "    for (int i = 0; i < 3; i++) {",
+            "        puts(\"{\"); // not a block {",
+            "    }",
+            "    return 0;",
+            "}",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        let (ranges, _) = compute_fold_ranges(&lines, SyntaxLang::C);
+        assert!(ranges.iter().any(|r| r.start_line == 2 && r.end_line == 7));
+        assert!(ranges.iter().any(|r| r.start_line == 3 && r.end_line == 5));
     }
 
     #[test]
