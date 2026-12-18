@@ -66,6 +66,7 @@ pub(crate) enum CommandAction {
     MoveTabToOtherPane,
     ClosePane,
     ToggleMinimap,
+    ToggleSlimMode,
     NotebookNextCell,
     NotebookPrevCell,
     NotebookInsertCellBelow,

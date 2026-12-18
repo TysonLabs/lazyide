@@ -97,11 +97,13 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 ### Interface
 - **32 themes** — dark and light, with live preview browser
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
+- **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
+- **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
 - **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted and `...` on rows with a folded block; click or drag to scroll, `Alt+I` to toggle
-- **Status bar** — focus mode, git branch with +/- counts, file breadcrumbs, cursor position, diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
-- **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
+- **Status bar** — one row: focus mode, git branch with +/- counts, file breadcrumbs, cursor position, file format (`Rust`, `Markdown`, `JSON`, `TOML`, `TypeScript`, …), diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
+- **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. The header shows the project folder name (shortened with `…` when the pane is narrow) and the `[+]` `[-]` buttons that expand or collapse all folders. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
 - **Command palette** — `Ctrl+P` for quick access to all actions
 - **Scrolling pickers** — the command palette, theme picker, Quick Open and search results keep the selected row in view on any terminal height. A scrollbar on the right border shows when a list is longer than its window, and a click selects the row under the pointer
 - **Scrolling help** — on a short terminal the help overlay (`F4`) scrolls with `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End` or the mouse wheel
@@ -183,6 +185,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Alt+M` | Move tab to other pane |
 | `Alt+X` | Close pane |
 | `Alt+I` | Toggle minimap |
+| `F8` | Toggle slim mode (hide the status bar and the project name) |
 | `Ctrl+N` | New file |
 | `Ctrl+R` | Refresh tree |
 | `Alt+Z` | Toggle word wrap |

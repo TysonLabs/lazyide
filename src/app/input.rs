@@ -451,7 +451,7 @@ impl App {
                     {
                         self.rebuild_visible_rows();
                     }
-                    let viewport_h = self.editor_rect.height.saturating_sub(2) as usize;
+                    let viewport_h = self.editor_inner_rect().height as usize;
                     if let Some(tab) = self.active_tab_mut() {
                         let max_scroll =
                             tab.visible_rows_map.len().saturating_sub(viewport_h.max(1));
