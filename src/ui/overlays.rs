@@ -633,6 +633,10 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
             "[+]/[-] buttons in tree header: expand/collapse all folders",
             muted,
         )),
+        Line::from(Span::styled(
+            "Drag the gutter line to resize the line-number gutter",
+            muted,
+        )),
         Line::from(""),
     ];
 

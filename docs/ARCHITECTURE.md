@@ -134,8 +134,9 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
                   `App::editor_inner_rect` is the pane minus its first column
                   (the divider, or a blank margin) and minus the minimap
                   column when App::minimap_shown(). Handlers read the viewport
-                  height from it. 11-char gutter:
-                    - Line number (5 chars)
+                  height from it. The gutter is `App::gutter_layout()`
+                  wide (11 cells by default):
+                    - Line number (right-aligned in the cells left over)
                     - Fold indicator (triangle, 2 chars)
                     - Diagnostic marker (colored dot, 1 char)
                     - Git marker (+/~/-, 1 char, theme git_added/modified/deleted)
@@ -144,6 +145,17 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
                     - Horizontal scroll clipping (when word wrap off, via clip_spans_by_columns)
                     - Cursor row highlight, selection highlight
                     - Fold summary ("... [N lines]")
+                  The user drags the separator to resize the gutter
+                  (`App::editor_gutter_width`, persisted in state.json as
+                  `editor_gutter_width`, one value for both panes). Handlers
+                  store the dragged width (4 to 20); `gutter_layout()` clamps
+                  it on every use: at most half the pane, and never less than
+                  the file's line-number digits + 1 padding cell + separator.
+                  The four marker cells are drawn (and clickable) only when
+                  they fit next to the digits. `App::gutter_resizing` holds
+                  the drag, captured at the top of `handle_mouse`; the release
+                  saves the width if it changed. A `↔` handle is drawn on the
+                  separator under the pointer (`App::mouse_pos`).
                   Minimap (render_minimap): 12-column strip at the right edge,
                   one ━ bar per row sized by the longest line it covers, viewport
                   rows on bg_alt, cursor row in accent; click/drag scrolls

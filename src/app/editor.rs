@@ -657,7 +657,7 @@ impl App {
         let content_width = self
             .editor_inner_rect()
             .width
-            .saturating_sub(Self::EDITOR_GUTTER_WIDTH) as usize;
+            .saturating_sub(self.gutter_width()) as usize;
         if content_width == 0 {
             return;
         }
@@ -852,7 +852,7 @@ impl App {
             .get(visible_idx)
             .copied()
             .unwrap_or(seg_start);
-        let text_x = inner_x.saturating_sub(Self::EDITOR_GUTTER_WIDTH as usize);
+        let text_x = inner_x.saturating_sub(self.gutter_width() as usize);
         let max_col = lines[row].chars().count();
         // text_x is in screen columns; map to char index within the segment
         // by walking chars and accumulating display width.
