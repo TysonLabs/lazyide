@@ -75,7 +75,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 ### Editor
 - **LSP integration** — rust-analyzer completions with inline ghost text, diagnostics, go-to-definition
 - **Syntax highlighting** — Rust, Python, JS/TS, Go, PHP, CSS/SCSS, HTML/XML, Shell, JSON/TOML/YAML, Markdown
-- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML). A folded brace block shows `{ ... }` on its header line (other folds show `...`), also with a long header, word wrap, or sideways scroll. The arrow keys (also with `Shift`) skip the hidden lines
+- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML). A folded brace block shows `{ ... }` on its header line (other folds show `...`), also with a long header, word wrap, or sideways scroll. The arrow keys (also with `Shift`) skip the hidden lines. A jump to a hidden line (go to line, find, project search result, go to definition, next/previous change, `Ctrl+End`) unfolds the blocks that hide it, and so does an edit that puts the cursor inside a folded block (for example `Enter` at the end of a folded header). Folding a block with the cursor inside it moves the cursor to the block's first line
 - **Bracket pair colorization** — `{}` `()` `[]` colored by nesting depth
 - **Find & replace** — regex search in file, ripgrep-powered project search. Jupyter notebooks (`.ipynb`, any letter case) are searched by their cell text, so a hit jumps to the matching line of the cell view; outputs and metadata are not searched. A notebook that cannot be shown as cells is searched as raw JSON. At most 500 notebooks are searched per query; the status bar says how many were skipped. If ripgrep reports an error (for example an invalid regex), the status bar shows it
 - **Word wrap** — toggle with `Alt+Z`, with full cursor/selection/mouse support
@@ -98,7 +98,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **32 themes** — dark and light, with live preview browser
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
-- **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
+- **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. A new status message (for example a failed save) brings the status bar back for 3 seconds, then the row returns to the code. Turning slim mode on shows no message
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
 - **Resizable gutter** — drag the line between the line numbers and the code to make the gutter wider or narrower (4 to 20 columns). A `↔` handle shows on that line under the pointer. A narrow gutter shows only the line numbers and hides the fold, diagnostic and git markers; folding by key still works. The gutter never cuts off a line number. The width is saved between sessions and applies to both panes of a split
@@ -186,7 +186,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Alt+M` | Move tab to other pane |
 | `Alt+X` | Close pane |
 | `Alt+I` | Toggle minimap |
-| `F8` | Toggle slim mode (hide the status bar and the project name) |
+| `F8` | Toggle slim mode (hide the status bar and the project name; a new message shows the status bar for 3 seconds) |
 | `Ctrl+N` | New file |
 | `Ctrl+R` | Refresh tree |
 | `Alt+Z` | Toggle word wrap |

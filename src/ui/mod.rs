@@ -81,14 +81,17 @@ fn slice_chars(s: &str, start: usize, end: usize) -> String {
 }
 
 pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
+    // No jump or edit may leave the cursor on a line hidden inside a fold.
+    app.reveal_cursor();
     let theme = app.active_theme().clone();
     let size = frame.area();
     let vertical = Layout::default()
         .direction(Direction::Vertical)
-        // Slim mode hides the status bar and gives its row to the editor.
+        // Slim mode hides the status bar and gives its row to the editor,
+        // except while a new status message is shown.
         .constraints([
             Constraint::Min(0),
-            Constraint::Length(if app.slim_mode { 0 } else { 1 }),
+            Constraint::Length(status_bar::status_bar_rows(app, std::time::Instant::now())),
         ])
         .split(size);
     let (main_area, status_area) = (vertical[0], vertical[1]);
@@ -239,7 +242,8 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
 
-    // In slim mode `status_area` is empty and nothing is drawn.
+    // In slim mode with no new message `status_area` is empty and nothing is
+    // drawn.
     status_bar::render_status_bar(&*app, frame, status_area);
 
     if app.menu_open {
@@ -365,7 +369,19 @@ fn render_editor_pane(
         editor_column.height.saturating_sub(tab_height),
     );
     app.tab_bar_rect = tab_row;
+    // In slim mode a new status message takes the editor's last row. If the
+    // cursor was on that row, scroll one row so it stays on screen.
+    let lost_last_row =
+        focused && app.slim_mode && app.editor_rect.height == editor_area.height + 1;
     app.editor_rect = editor_area;
+    if lost_last_row && let Some(cursor) = app.active_tab().map(|t| t.editor.cursor()) {
+        let cursor_vis = app.visible_index_of_source_position(cursor.0, cursor.1);
+        if let Some(tab) = app.active_tab_mut()
+            && cursor_vis == tab.editor_scroll_row + editor_area.height as usize
+        {
+            tab.editor_scroll_row += 1;
+        }
+    }
     render_tab_bar(app, frame, tab_row, theme);
 
     // Fill the whole pane: its first column (divider or margin) and the gap

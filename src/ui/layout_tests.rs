@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -16,8 +17,10 @@ use ratatui::{Terminal, backend::TestBackend};
 
 use crate::app::{App, SplitDirection};
 use crate::keybinds::{KeyAction, KeyBindings, KeyScope};
+use crate::lsp_client::LspDiagnostic;
 use crate::persistence::PersistedState;
 use crate::types::Focus;
+use crate::ui::status_bar::status_bar_rows;
 
 pub(super) const W: u16 = 110;
 pub(super) const H: u16 = 32;
@@ -322,6 +325,8 @@ fn slim_mode_hides_status_bar_and_project_name_and_frees_a_row() {
     assert!(rows[31].contains("Ln 1, Col 1"));
     assert_eq!(app.editor_inner_rect().height, 30);
 
+    // No new message ("Opened a.rs" would show the status bar for 3 s).
+    app.status.clear();
     app.slim_mode = true;
     let rows = screen(&mut app);
     assert_eq!(app.editor_inner_rect().height, 31);
@@ -647,4 +652,185 @@ fn clicks_hit_both_panes_of_a_split() {
         assert!(app.split_ratio > ratio, "{dir:?}");
         assert!(!app.split_dragging);
     }
+}
+
+/// A status message set `secs` seconds ago.
+fn set_status_aged(app: &mut App, message: &str, secs: u64) {
+    app.set_status(message);
+    app.status_set_at = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(secs))
+            .expect("clock"),
+    );
+}
+
+#[test]
+fn status_bar_rows_depend_on_slim_mode_and_the_message_age() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.set_status("Saved a.rs");
+    let set_at = app.status_set_at.expect("set");
+    let after = |ms: u64| set_at + Duration::from_millis(ms);
+
+    // Outside slim mode the bar is always there.
+    assert_eq!(status_bar_rows(&app, after(0)), 1);
+    assert_eq!(status_bar_rows(&app, after(60_000)), 1);
+
+    app.slim_mode = true;
+    assert_eq!(status_bar_rows(&app, after(0)), 1);
+    assert_eq!(status_bar_rows(&app, after(2_999)), 1);
+    assert_eq!(status_bar_rows(&app, after(3_000)), 0);
+    assert_eq!(status_bar_rows(&app, after(60_000)), 0);
+    // A time before the message was set counts as age 0.
+    assert_eq!(
+        status_bar_rows(&app, set_at.checked_sub(Duration::from_secs(1)).expect("t")),
+        1
+    );
+    // No message: no row.
+    app.status.clear();
+    assert_eq!(status_bar_rows(&app, after(0)), 0);
+    app.status = "old".to_string();
+    app.status_set_at = None;
+    assert_eq!(status_bar_rows(&app, after(0)), 0);
+}
+
+#[test]
+fn slim_mode_shows_a_new_message_then_gives_the_row_back() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.slim_mode = true;
+    app.status.clear();
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("let x31 = 31;"), "{}", rows[31]);
+
+    // A new message: the status bar is back on the last row, and the editor
+    // is one row shorter.
+    app.set_status("Action failed: Permission denied");
+    let rows = screen(&mut app);
+    assert!(
+        rows[31].contains("Action failed: Permission denied"),
+        "{}",
+        rows[31]
+    );
+    assert!(rows[31].contains("Ln 1, Col 1"), "{}", rows[31]);
+    assert_eq!(app.editor_inner_rect().height, 30);
+    assert!(rows[30].contains("let x30 = 30;"), "{}", rows[30]);
+    // Slim mode still hides the project name.
+    assert!(rows[0].starts_with("╭ Files "), "{}", rows[0]);
+    // The last code row takes a click; the status bar row does not.
+    let x = col_of(&rows[30], "x30", TREE_W);
+    click(&mut app, x, 30);
+    assert_eq!(cursor(&app), (29, 8));
+    click(&mut app, x, 31);
+    assert_eq!(cursor(&app), (29, 8));
+
+    // The message is 4 seconds old: the row is code again.
+    set_status_aged(&mut app, "Action failed: Permission denied", 4);
+    let rows = screen(&mut app);
+    assert_eq!(app.editor_inner_rect().height, 31);
+    assert!(rows[31].contains("let x31 = 31;"), "{}", rows[31]);
+    assert!(!rows.iter().any(|r| r.contains("Action failed")));
+    let x = col_of(&rows[31], "x31", TREE_W);
+    click(&mut app, x, 31);
+    assert_eq!(cursor(&app), (30, 8));
+}
+
+#[test]
+fn outside_slim_mode_an_old_message_leaves_the_status_bar() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    set_status_aged(&mut app, "Saved a.rs", 4);
+    let rows = screen(&mut app);
+    // 4 s: past the slim limit, inside the status bar's own 5 s.
+    assert!(rows[31].contains("Saved a.rs"), "{}", rows[31]);
+    assert_eq!(app.editor_inner_rect().height, 30);
+    set_status_aged(&mut app, "Saved a.rs", 6);
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("a.rs"), "{}", rows[31]);
+    assert!(!rows[31].contains("Saved"), "{}", rows[31]);
+    assert!(rows[31].contains("Ln 1, Col 1"), "{}", rows[31]);
+    assert_eq!(app.editor_inner_rect().height, 30);
+}
+
+#[test]
+fn slim_mode_message_row_does_not_cover_the_cursor_line() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.slim_mode = true;
+    app.status.clear();
+    let rows = screen(&mut app);
+    let x = col_of(&rows[31], "x31", TREE_W);
+    click(&mut app, x, 31);
+    assert_eq!(cursor(&app), (30, 8));
+
+    app.set_status("Saved a.rs");
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("Saved a.rs"), "{}", rows[31]);
+    assert!(rows[30].contains("let x31 = 31;"), "{}", rows[30]);
+    assert_eq!(cursor(&app), (30, 8));
+    // A cursor that was not on the last row does not scroll the code.
+    set_status_aged(&mut app, "Saved a.rs", 4);
+    let rows = screen(&mut app);
+    let x = col_of(&rows[10], "let", TREE_W);
+    click(&mut app, x, 10);
+    let before = app.active_tab().expect("tab").editor_scroll_row;
+    app.set_status("Saved a.rs");
+    screen(&mut app);
+    assert_eq!(app.active_tab().expect("tab").editor_scroll_row, before);
+}
+
+#[test]
+fn turning_slim_mode_on_shows_no_message_and_off_shows_one() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.set_status("Opened a.rs");
+    // `set_slim_mode` is `toggle_slim_mode` without the state.json write.
+    app.set_slim_mode(true);
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("let x31 = 31;"), "{}", rows[31]);
+    app.set_slim_mode(false);
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("Slim mode off"), "{}", rows[31]);
+}
+
+#[test]
+fn slim_mode_shows_a_diagnostic_under_the_cursor_once() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.focus = Focus::Editor;
+    app.active_tab_mut().expect("tab").diagnostics = vec![LspDiagnostic {
+        line: 1,
+        severity: "error".to_string(),
+        message: "broken".to_string(),
+    }];
+    let old = Instant::now()
+        .checked_sub(Duration::from_secs(10))
+        .expect("clock");
+
+    // Outside slim mode the event loop sets the message again on every pass.
+    app.update_status_for_cursor();
+    assert_eq!(app.status, "[error] broken");
+    app.status_set_at = Some(old);
+    app.update_status_for_cursor();
+    assert_ne!(app.status_set_at, Some(old));
+
+    // In slim mode that would keep the row for good: the same message is not
+    // set again, so the row goes back to the code.
+    app.slim_mode = true;
+    app.status_set_at = Some(old);
+    app.update_status_for_cursor();
+    assert_eq!(app.status_set_at, Some(old));
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("let x31 = 31;"), "{}", rows[31]);
+    // Another message replaced it: the diagnostic shows again.
+    app.set_status("Saved a.rs");
+    app.update_status_for_cursor();
+    assert_eq!(app.status, "[error] broken");
+    let rows = screen(&mut app);
+    assert!(rows[31].contains("[error] broken"), "{}", rows[31]);
 }
