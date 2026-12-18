@@ -1587,6 +1587,25 @@ mod tests {
     }
 
     #[test]
+    fn clean_save_acknowledges_external_removal_of_trailing_newline() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        fs::write(&file, "old").expect("external write");
+
+        assert_eq!(app.save_file().expect("reload"), SaveOutcome::Failed);
+        assert_eq!(
+            app.tabs[app.active_tab].open_disk_snapshot.as_deref(),
+            Some("old")
+        );
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "old\n");
+    }
+
+    #[test]
     fn close_prompt_enter_saves_then_closes() {
         let tmp = tempdir().expect("tempdir");
         let (mut app, file) = dirty_app(tmp.path());
