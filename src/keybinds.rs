@@ -637,6 +637,8 @@ impl KeyBindings {
         bind(KeyAction::Save, "ctrl+s");
         bind(KeyAction::CloseTab, "ctrl+w");
         bind(KeyAction::ReopenClosedFile, "ctrl+shift+w");
+        // Legacy terminals send ctrl+shift+w as ctrl+w (Close Tab).
+        bind(KeyAction::ReopenClosedFile, "alt+t");
         bind(KeyAction::Quit, "ctrl+q");
         bind(KeyAction::ToggleFiles, "ctrl+b");
         bind(KeyAction::CommandPalette, "ctrl+p");

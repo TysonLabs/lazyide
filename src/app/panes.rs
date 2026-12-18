@@ -49,10 +49,11 @@ impl App {
         self.gutter_resizing = None;
         self.minimap_dragging = false;
         self.focus = Focus::Editor;
-        let name = self
-            .open_path()
-            .map(|p| relative_path(&self.root, p).display().to_string())
-            .unwrap_or_else(|| "empty pane".to_string());
+        let name = match self.active_tab() {
+            Some(tab) if tab.untitled => "Untitled".to_string(),
+            Some(tab) => relative_path(&self.root, &tab.path).display().to_string(),
+            None => "empty pane".to_string(),
+        };
         self.set_status(format!("Focus: {name}"));
         // After the focus status, so a reload or error status stays visible.
         self.reconcile_activated_notebook();
@@ -127,7 +128,11 @@ impl App {
         } else if self.active_tab >= self.tabs.len() {
             self.active_tab = self.tabs.len() - 1;
         }
-        let name = relative_path(&self.root, &tab.path).display().to_string();
+        let name = if tab.untitled {
+            "Untitled".to_string()
+        } else {
+            relative_path(&self.root, &tab.path).display().to_string()
+        };
         if let Some(other) = self.other_pane.as_mut() {
             other.tabs.push(tab);
             other.active_tab = other.tabs.len() - 1;

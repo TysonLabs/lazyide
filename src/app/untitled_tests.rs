@@ -406,3 +406,14 @@ fn filename_field_handles_tiny_terminals_and_resize_without_panicking() {
         }
     }
 }
+
+#[test]
+fn keys_after_closing_last_buffer_do_not_drive_the_hidden_files_tree() {
+    let (_dir, mut app) = setup();
+    assert!(!app.files_view_open);
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE).unwrap();
+    assert!(app.tabs.is_empty());
+    press(&mut app, KeyCode::Char('j'), KeyModifiers::NONE).unwrap();
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(app.status.contains("Ctrl+B"));
+}

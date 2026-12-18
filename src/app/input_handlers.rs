@@ -361,6 +361,11 @@ impl App {
     }
     pub(crate) fn handle_editor_key(&mut self, key: KeyEvent) -> io::Result<()> {
         if self.active_tab().is_none() {
+            if !self.files_view_open {
+                // Keys must not drive a tree the user cannot see.
+                self.set_status("No file open. Press Ctrl+B to show files.");
+                return Ok(());
+            }
             self.focus = Focus::Tree;
             self.set_status("No file open. Focus returned to files.");
             return Ok(());

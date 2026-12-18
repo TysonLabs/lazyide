@@ -38,8 +38,11 @@ fn more_than_two_files_are_rejected_before_terminal_initialization() {
         .args(["one.txt", "two.txt", "three.txt"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("at most two files"));
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("lazyide: "), "{stderr}");
+    assert!(stderr.contains("at most two files"));
+    assert!(!stderr.contains("Custom {"), "{stderr}");
     assert!(!output.stderr.contains(&0x1b));
     assert!(output.stdout.is_empty());
 }

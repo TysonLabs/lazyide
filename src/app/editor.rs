@@ -553,6 +553,30 @@ impl App {
         if !content.ends_with('\n') {
             content.push('\n');
         }
+        // The watcher covers only the root, and it is debounced, so an
+        // external edit may not be reconciled yet (always the case for a file
+        // outside the root). Re-check the disk so a save never silently
+        // overwrites it. A version kept via the conflict prompt is already
+        // recorded in open_disk_snapshot and is overwritten as intended.
+        if let Ok(bytes) = fs::read(&path) {
+            let disk = String::from_utf8_lossy(&bytes).into_owned();
+            let known = tab
+                .open_disk_snapshot
+                .as_deref()
+                .is_none_or(|snapshot| snapshot == disk);
+            if !known && disk != content {
+                if tab.dirty {
+                    tab.conflict_prompt_open = true;
+                    tab.conflict_disk_text = Some(disk);
+                    self.set_status("File changed on disk; resolve the conflict before saving");
+                } else {
+                    // Nothing of ours to write: show the disk version.
+                    self.reload_open_file_from_disk_if_pristine()?;
+                    self.set_status("File changed on disk; reloaded instead of saving");
+                }
+                return Ok(SaveOutcome::Failed);
+            }
+        }
         fs::write(&path, &content)?;
         tab.dirty = false;
         tab.open_disk_snapshot = Some(content);
@@ -1517,6 +1541,49 @@ mod tests {
         assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
         assert_eq!(fs::read_to_string(&file).expect("read"), "new old\n");
         assert!(!app.tabs[app.active_tab].dirty);
+    }
+
+    /// A file outside the root gets no watcher events, so only the save-time
+    /// disk check stands between an external edit and a silent overwrite.
+    #[test]
+    fn save_refuses_to_overwrite_external_change_outside_root() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        let tab = &mut app.tabs[app.active_tab];
+        tab.editor.insert_str("mine ");
+        tab.dirty = true;
+        fs::write(&file, "agent\n").expect("external write");
+
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Failed);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "agent\n");
+        let tab = &app.tabs[app.active_tab];
+        assert!(tab.conflict_prompt_open);
+        assert_eq!(tab.conflict_disk_text.as_deref(), Some("agent\n"));
+        assert!(tab.dirty);
+
+        // "Keep mine" acknowledges the disk version; the next save writes.
+        app.handle_key(key(KeyCode::Char('k'))).expect("keep");
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "mine old\n");
+    }
+
+    #[test]
+    fn save_of_clean_buffer_reloads_external_change_instead_of_reverting_it() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        fs::write(&file, "agent\n").expect("external write");
+
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Failed);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "agent\n");
+        assert_eq!(app.tabs[app.active_tab].editor.lines()[0], "agent");
     }
 
     #[test]

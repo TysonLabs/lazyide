@@ -62,12 +62,21 @@ pub fn run() -> io::Result<()> {
         return Ok(());
     }
 
-    let (args, vsplit) = parse_startup_args(&args)?;
-    let cwd = std::env::current_dir()?;
-    let paths: Vec<_> = args.iter().map(Path::new).collect();
     // Resolve and open before changing the terminal, so invalid/unreadable
     // startup files fail without leaving raw mode or the alternate screen on.
-    let mut app = startup_app(&paths, vsplit, &cwd)?;
+    let startup = parse_startup_args(&args).and_then(|(args, vsplit)| {
+        let cwd = std::env::current_dir()?;
+        let paths: Vec<_> = args.iter().map(Path::new).collect();
+        startup_app(&paths, vsplit, &cwd)
+    });
+    let mut app = match startup {
+        Ok(app) => app,
+        Err(err) => {
+            // A plain message, not the Debug form main() would print.
+            eprintln!("lazyide: {err}");
+            std::process::exit(2);
+        }
+    };
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();

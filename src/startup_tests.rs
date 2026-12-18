@@ -308,7 +308,8 @@ fn startup_symlink_keeps_the_requested_parent_and_file_name() {
     );
 }
 
-#[cfg(unix)]
+// macOS (APFS) refuses non-UTF-8 file names, so the fixture cannot exist.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn startup_non_utf8_filename_opens_without_lossy_conversion() {
     use std::os::unix::ffi::OsStringExt;

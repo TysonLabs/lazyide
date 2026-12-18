@@ -369,3 +369,14 @@ fn reopen_binding_is_global_remappable_serializable_and_available_in_palette() {
         .unwrap();
     assert_eq!(app.open_path(), Some(&a));
 }
+
+#[test]
+fn alt_t_reopens_for_terminals_that_send_ctrl_shift_w_as_ctrl_w() {
+    let (_dir, mut app, [a, _, _]) = setup();
+    app.open_file(a.clone()).unwrap();
+    close_key(&mut app);
+    assert!(app.tabs.is_empty());
+    app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT))
+        .unwrap();
+    assert_eq!(app.active_tab().unwrap().path, a);
+}
