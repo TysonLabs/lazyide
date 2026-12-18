@@ -9,8 +9,8 @@ fn help_describes_file_or_directory_argument_without_initializing_terminal() {
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("File or directory to open"));
-    assert!(stdout.contains("default: untitled buffer"));
-    assert!(stdout.contains("lazyide ."));
+    assert!(stdout.contains("default: current directory"));
+    assert!(stdout.contains("-n, --new"));
     assert!(stdout.contains("[FILE2]"));
     assert!(stdout.contains("-vsplit"));
     assert!(!stdout.contains('\u{1b}'));

@@ -11,8 +11,8 @@ Lazyide is a lightweight, simple terminal-native IDE built in Rust using ratatui
 ```bash
 cargo build            # Debug build
 cargo build --release  # Release build
-cargo run              # Start with an empty Untitled buffer
-cargo run -- .         # Open the current directory
+cargo run              # Open the current directory
+cargo run -- -n [dir]  # Open a directory with a new Untitled buffer
 cargo run -- <path>    # Open a directory, or one or two files (add -vsplit for side by side)
 ```
 

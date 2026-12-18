@@ -49,13 +49,16 @@ pub fn run() -> io::Result<()> {
 
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("Usage: lazyide [OPTIONS] [PATH] [FILE2] [-vsplit]");
+        println!("       lazyide -n [DIR]");
         println!();
         println!("Arguments:");
-        println!("  [PATH]    File or directory to open (default: untitled buffer)");
-        println!("            Use lazyide . to open the current directory");
+        println!("  [PATH]    File or directory to open (default: current directory)");
         println!("  [FILE2]   Optional second file, opened in another tab (maximum: 2 files)");
         println!();
         println!("Options:");
+        println!(
+            "  -n, --new Open the directory with a new Untitled buffer (not saved until Ctrl+S)"
+        );
         println!("  -vsplit   Open two files side by side (place after both filenames)");
         println!("  --setup   Check for and install optional tools (rust-analyzer, ripgrep)");
         println!("  --help    Show this help message");
@@ -64,8 +67,11 @@ pub fn run() -> io::Result<()> {
 
     // Resolve and open before changing the terminal, so invalid/unreadable
     // startup files fail without leaving raw mode or the alternate screen on.
-    let startup = parse_startup_args(&args).and_then(|(args, vsplit)| {
+    let startup = parse_startup_args(&args).and_then(|(args, vsplit, new_buffer)| {
         let cwd = std::env::current_dir()?;
+        if new_buffer {
+            return startup_new_buffer(args.first().map(Path::new), &cwd);
+        }
         let paths: Vec<_> = args.iter().map(Path::new).collect();
         startup_app(&paths, vsplit, &cwd)
     });
@@ -130,7 +136,27 @@ pub fn run() -> io::Result<()> {
     result
 }
 
-fn parse_startup_args(args: &[OsString]) -> io::Result<(&[OsString], bool)> {
+/// Returns the path arguments, whether `-vsplit` was given, and whether
+/// `-n`/`--new` asked for a new Untitled buffer. `-n` comes first and takes
+/// at most one directory.
+fn parse_startup_args(args: &[OsString]) -> io::Result<(&[OsString], bool, bool)> {
+    let is_new = |arg: &OsString| arg == "-n" || arg == "--new";
+    if args.first().is_some_and(is_new) {
+        let rest = &args[1..];
+        if rest.len() > 1 || rest.iter().any(|arg| is_new(arg) || arg == "-vsplit") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "-n takes at most one directory: lazyide -n [DIR]",
+            ));
+        }
+        return Ok((rest, false, true));
+    }
+    if args.iter().any(is_new) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Place -n first: lazyide -n [DIR]",
+        ));
+    }
     let vsplit = args.last().is_some_and(|arg| arg == "-vsplit");
     let paths = if vsplit {
         &args[..args.len() - 1]
@@ -155,7 +181,22 @@ fn parse_startup_args(args: &[OsString]) -> io::Result<(&[OsString], bool)> {
             "-vsplit requires exactly two files",
         ));
     }
-    Ok((paths, vsplit))
+    Ok((paths, vsplit, false))
+}
+
+/// `lazyide -n [DIR]`: the directory (default: cwd) with the Files pane, plus
+/// a focused Untitled buffer kept in memory until its first save.
+fn startup_new_buffer(dir: Option<&Path>, cwd: &Path) -> io::Result<App> {
+    let (root, file) = resolve_startup_path(dir, cwd)?;
+    if file.is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "-n opens a directory, not a file: lazyide -n [DIR]",
+        ));
+    }
+    let mut app = App::new(root)?;
+    app.open_untitled_buffer();
+    Ok(app)
 }
 
 /// Keep paths absolute without resolving symlinks, so the file and tree use
@@ -212,10 +253,6 @@ fn startup_app(paths: &[&Path], vsplit: bool, cwd: &Path) -> io::Result<App> {
         files.push(second);
     }
     let mut app = App::new(root)?;
-    if paths.is_empty() {
-        app.files_view_open = false;
-        app.open_untitled_buffer();
-    }
     for file in files {
         // Reuse normal tabs, syntax, notebook projection, and recovery handling.
         let before = app.tabs.len();

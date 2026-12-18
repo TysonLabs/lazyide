@@ -9,7 +9,7 @@ fn startup_app(path: Option<&Path>, cwd: &Path) -> std::io::Result<crate::app::A
 }
 
 #[test]
-fn no_argument_opens_untitled_while_explicit_directories_open_projects() {
+fn no_argument_and_explicit_directories_open_projects() {
     let dir = tempfile::tempdir().unwrap();
     let child = dir.path().join("project");
     fs::create_dir(&child).unwrap();
@@ -24,18 +24,36 @@ fn no_argument_opens_untitled_while_explicit_directories_open_projects() {
         assert!(file.is_none());
         let app = startup_app(argument, dir.path()).unwrap();
         assert_eq!(app.root, expected);
-        if argument.is_none() {
-            assert_eq!(app.tabs.len(), 1);
-            assert!(app.active_tab().unwrap().untitled);
-            assert_eq!(app.focus, Focus::Editor);
-            assert!(!app.files_view_open);
-            assert!(app.open_path().is_none());
-        } else {
-            assert!(app.tabs.is_empty());
-            assert_eq!(app.focus, Focus::Tree);
-            assert!(app.files_view_open);
-        }
+        assert!(app.tabs.is_empty());
+        assert_eq!(app.focus, Focus::Tree);
+        assert!(app.files_view_open);
     }
+}
+
+#[test]
+fn new_buffer_opens_the_directory_with_a_focused_untitled_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("project");
+    fs::create_dir(&child).unwrap();
+    for (argument, expected) in [
+        (None, dir.path()),
+        (Some(Path::new("project")), child.as_path()),
+    ] {
+        let app = crate::startup_new_buffer(argument, dir.path()).unwrap();
+        assert_eq!(app.root, expected);
+        assert!(app.files_view_open);
+        assert_eq!(app.tabs.len(), 1);
+        assert!(app.active_tab().unwrap().untitled);
+        assert_eq!(app.focus, Focus::Editor);
+        assert!(app.open_path().is_none());
+    }
+    let file = dir.path().join("notes.md");
+    fs::write(&file, "x\n").unwrap();
+    let err = crate::startup_new_buffer(Some(&file), dir.path())
+        .err()
+        .unwrap();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(crate::startup_new_buffer(Some(Path::new("missing")), dir.path()).is_err());
 }
 
 #[test]
@@ -143,9 +161,21 @@ fn startup_arguments_accept_two_files_and_trailing_vertical_split() {
         (vec!["notes with spaces.md", "项目.txt", "-vsplit"], 2, true),
     ] {
         let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
-        let (paths, vsplit) = crate::parse_startup_args(&args).unwrap();
+        let (paths, vsplit, new_buffer) = crate::parse_startup_args(&args).unwrap();
         assert_eq!(paths.len(), count);
         assert_eq!(vsplit, split);
+        assert!(!new_buffer);
+    }
+    for (args, count) in [
+        (vec!["-n"], 0),
+        (vec!["--new"], 0),
+        (vec!["-n", "project"], 1),
+    ] {
+        let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+        let (paths, vsplit, new_buffer) = crate::parse_startup_args(&args).unwrap();
+        assert_eq!(paths.len(), count);
+        assert!(!vsplit);
+        assert!(new_buffer);
     }
     for args in [
         vec!["one", "two", "three"],
@@ -155,6 +185,10 @@ fn startup_arguments_accept_two_files_and_trailing_vertical_split() {
         vec!["-vsplit", "one", "two"],
         vec!["one", "-vsplit", "two"],
         vec!["one", "two", "-vsplit", "-vsplit"],
+        vec!["-n", "one", "two"],
+        vec!["-n", "-n"],
+        vec!["-n", "one", "-vsplit"],
+        vec!["project", "-n"],
     ] {
         let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
         assert_eq!(

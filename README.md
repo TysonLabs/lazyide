@@ -7,7 +7,7 @@
 
 A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 33 themes, and customizable keybindings — all in a single binary.
 
-A full IDE experience anywhere you have a terminal. SSH into a server, run `lazyide .`, and pair with your agentic coding tool.
+A full IDE experience anywhere you have a terminal. SSH into a server, run `lazyide`, and pair with your agentic coding tool.
 
 ![demo](demo.gif)
 
@@ -268,8 +268,9 @@ Or use the in-app keybind editor: `Ctrl+P` > "Keybind Editor"
 ## Open a directory or files
 
 ```bash
-lazyide                       # Start with an empty, temporary Untitled buffer
-lazyide .                     # Open the current directory
+lazyide                       # Open the current directory
+lazyide -n                    # Open the current directory with a new Untitled buffer
+lazyide -n /path/to/project   # Open that directory with a new Untitled buffer
 lazyide /path/to/project      # Open a project directory
 lazyide README.md             # Open an existing file in an editor tab
 lazyide "notes/my notes.md"    # Filenames containing spaces work too
@@ -277,7 +278,7 @@ lazyide first.md second.txt    # Open two files in separate tabs
 lazyide first.md second.txt -vsplit  # First file left, second file right
 ```
 
-With no arguments, the Files pane is hidden and the editor starts with an Untitled buffer kept in memory. `Ctrl+S` asks for a filename in a field at the bottom-left of the status bar; it remains visible while naming even in slim mode. If the status bar is already visible, its contents shift right temporarily. Enter saves, Esc cancels, and closing a buffer with unsaved edits uses the normal save/discard/cancel confirmation. Relative save paths use the launch directory; absolute paths are supported. First save refuses to overwrite an existing file. Untitled buffers are not autosaved to disk; normal autosave/recovery starts after a successful named save.
+With `-n` (or `--new`), lazyide opens the directory (default: the current one) with the Files pane, plus a focused Untitled buffer kept in memory until you save it. `-n` takes no files. `Ctrl+S` asks for a filename in a field at the bottom-left of the status bar; it remains visible while naming even in slim mode. If the status bar is already visible, its contents shift right temporarily. Enter saves, Esc cancels, and closing a buffer with unsaved edits uses the normal save/discard/cancel confirmation. Relative save paths use the opened directory; absolute paths are supported. First save refuses to overwrite an existing file. Untitled buffers are not autosaved to disk; normal autosave/recovery starts after a successful named save.
 
 Opening files uses the first file's parent directory for the Files pane and focuses the editor. Relative and absolute paths are supported, including files in different directories. A second file outside the first file's directory has no Files pane entry or git gutter and is not reloaded when it changes on disk; a save still checks the disk first and opens the conflict prompt instead of overwriting an external change. Each launch accepts one directory or up to two existing, different files; missing files are reported without creating them. With two files, the second is focused. Add `-vsplit` after both filenames to open them side by side instead of in one tab group; the existing pane-focus shortcut (`Alt+W`) switches between them.
 

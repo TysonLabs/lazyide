@@ -23,7 +23,7 @@ use crate::{
 
 fn setup() -> (TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = crate::startup_app(&[], false, dir.path()).unwrap();
+    let mut app = crate::startup_new_buffer(None, dir.path()).unwrap();
     app.keybinds = KeyBindings::defaults();
     app.slim_mode = false;
     app.minimap_enabled = false;
@@ -58,14 +58,14 @@ fn row(term: &Terminal<TestBackend>, y: u16) -> String {
 }
 
 #[test]
-fn default_startup_is_empty_editable_untitled_and_does_not_create_a_file() {
+fn new_buffer_startup_is_empty_editable_untitled_and_does_not_create_a_file() {
     let (dir, mut app) = setup();
     let tab = app.active_tab().unwrap();
     assert!(tab.untitled);
     assert!(tab.path.as_os_str().is_empty());
     assert_eq!(text(&app), "");
     assert_eq!(app.focus, Focus::Editor);
-    assert!(!app.files_view_open);
+    assert!(app.files_view_open);
     assert!(app.open_path().is_none());
     assert_eq!(tab.syntax_lang(), SyntaxLang::Plain);
     assert!(!tab.dirty);
@@ -398,7 +398,16 @@ fn filename_field_handles_tiny_terminals_and_resize_without_panicking() {
     save_prompt(&mut app);
     app.handle_paste("很长的文件名🚀-notes.md".into());
     let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    for width in [0, 1, 5, 10, 12, 24, 60, 100] {
+    for (files, width) in [false, true]
+        .into_iter()
+        .flat_map(|files| [0, 1, 5, 10, 12, 24, 60, 100].map(|width| (files, width)))
+    {
+        // The Files pane itself panics in a 0-column terminal (on main too);
+        // no real terminal has 0 columns.
+        if files && width == 0 {
+            continue;
+        }
+        app.files_view_open = files;
         for height in [0, 1, 2, 5, 30] {
             term.backend_mut().resize(width, height);
             term.resize(Rect::new(0, 0, width, height)).unwrap();
@@ -410,7 +419,7 @@ fn filename_field_handles_tiny_terminals_and_resize_without_panicking() {
 #[test]
 fn keys_after_closing_last_buffer_do_not_drive_the_hidden_files_tree() {
     let (_dir, mut app) = setup();
-    assert!(!app.files_view_open);
+    app.files_view_open = false; // as after Ctrl+B
     press(&mut app, KeyCode::Esc, KeyModifiers::NONE).unwrap();
     assert!(app.tabs.is_empty());
     press(&mut app, KeyCode::Char('j'), KeyModifiers::NONE).unwrap();
