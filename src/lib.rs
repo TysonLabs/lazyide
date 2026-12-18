@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +23,8 @@ mod lsp_client;
 mod minimap;
 mod notebook;
 mod persistence;
+#[cfg(test)]
+mod startup_tests;
 mod syntax;
 mod tab;
 mod theme;
@@ -34,36 +37,36 @@ use lsp_client::resolve_rust_analyzer_bin;
 use ui::draw;
 
 pub fn run() -> io::Result<()> {
-    if std::env::args().any(|a| a == "--version" || a == "-V") {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("lazyide {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 
-    if std::env::args().any(|a| a == "--setup") {
+    if args.iter().any(|a| a == "--setup") {
         return run_setup();
     }
 
-    if std::env::args().any(|a| a == "--help" || a == "-h") {
-        println!("Usage: lazyide [OPTIONS] [PATH]");
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: lazyide [OPTIONS] [PATH] [FILE2] [-vsplit]");
         println!();
         println!("Arguments:");
-        println!("  [PATH]    Directory to open (default: current directory)");
+        println!("  [PATH]    File or directory to open (default: current directory)");
+        println!("  [FILE2]   Optional second file, opened in another tab (maximum: 2 files)");
         println!();
         println!("Options:");
+        println!("  -vsplit   Open two files side by side (place after both filenames)");
         println!("  --setup   Check for and install optional tools (rust-analyzer, ripgrep)");
         println!("  --help    Show this help message");
         return Ok(());
     }
 
-    let root = if let Some(path) = std::env::args().nth(1) {
-        PathBuf::from(path)
-    } else {
-        std::env::current_dir()?
-    };
-    if !root.is_dir() {
-        eprintln!("Root path is not a directory: {}", root.display());
-        return Ok(());
-    }
+    let (args, vsplit) = parse_startup_args(&args)?;
+    let cwd = std::env::current_dir()?;
+    let paths: Vec<_> = args.iter().map(Path::new).collect();
+    // Resolve and open before changing the terminal, so invalid/unreadable
+    // startup files fail without leaving raw mode or the alternate screen on.
+    let mut app = startup_app(&paths, vsplit, &cwd)?;
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -99,7 +102,6 @@ pub fn run() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(root)?;
     app.enhanced_keys = enhanced_keys;
     let result = run_app(terminal, app);
 
@@ -116,6 +118,106 @@ pub fn run() -> io::Result<()> {
     )?;
 
     result
+}
+
+fn parse_startup_args(args: &[OsString]) -> io::Result<(&[OsString], bool)> {
+    let vsplit = args.last().is_some_and(|arg| arg == "-vsplit");
+    let paths = if vsplit {
+        &args[..args.len() - 1]
+    } else {
+        args
+    };
+    if paths.iter().any(|arg| arg == "-vsplit") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Place -vsplit after both filenames",
+        ));
+    }
+    if paths.len() > 2 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected one directory or at most two files",
+        ));
+    }
+    if vsplit && paths.len() != 2 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "-vsplit requires exactly two files",
+        ));
+    }
+    Ok((paths, vsplit))
+}
+
+/// Keep paths absolute without resolving symlinks, so the file and tree use
+/// the same spelling and a symlink opens in its requested parent directory.
+fn resolve_startup_path(path: Option<&Path>, cwd: &Path) -> io::Result<(PathBuf, Option<PathBuf>)> {
+    let path = path.map_or_else(|| cwd.to_path_buf(), |path| cwd.join(path));
+    let metadata = std::fs::metadata(&path).map_err(|err| {
+        io::Error::new(err.kind(), format!("Cannot open {}: {err}", path.display()))
+    })?;
+    if metadata.is_dir() {
+        return Ok((path, None));
+    }
+    if metadata.is_file() {
+        let root = path
+            .parent()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "File has no parent directory")
+            })?
+            .to_path_buf();
+        return Ok((root, Some(path)));
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "Path is not a regular file or directory: {}",
+            path.display()
+        ),
+    ))
+}
+
+fn startup_app(paths: &[&Path], vsplit: bool, cwd: &Path) -> io::Result<App> {
+    if paths.len() > 2 || (vsplit && paths.len() != 2) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected one directory or at most two files; -vsplit requires two files",
+        ));
+    }
+    let (root, first) = resolve_startup_path(paths.first().copied(), cwd)?;
+    let mut files: Vec<_> = first.into_iter().collect();
+    if paths.len() == 2 {
+        let (_, second) = resolve_startup_path(Some(paths[1]), cwd)?;
+        let second = second.filter(|_| !files.is_empty()).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Two paths must both be files, not directories",
+            )
+        })?;
+        if files[0].canonicalize()? == second.canonicalize()? {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Two-file startup requires two different files",
+            ));
+        }
+        files.push(second);
+    }
+    let mut app = App::new(root)?;
+    for file in files {
+        // Reuse normal tabs, syntax, notebook projection, and recovery handling.
+        let before = app.tabs.len();
+        app.open_file(file)?;
+        if paths.len() == 2 && app.tabs.len() != before + 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                app.status.clone(),
+            ));
+        }
+    }
+    if vsplit {
+        app.split_pane(app::SplitDirection::Vertical);
+        app.move_tab_to_other_pane();
+    }
+    Ok(app)
 }
 
 fn run_app(mut terminal: Terminal<CrosstermBackend<Stdout>>, mut app: App) -> io::Result<()> {

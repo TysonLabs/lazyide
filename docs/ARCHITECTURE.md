@@ -54,6 +54,10 @@ src/
 
 **Keybindings are data-driven.** ~40 actions are defined in the `KeyAction` enum. Default key mappings are in `KeyBindings::defaults()`. User overrides layer on top from `~/.config/lazyide/keybinds.json`. The `lookup()` method resolves a `KeyEvent` to a `KeyAction` in two passes: first requiring modifiers (including Shift on character keys) to match exactly, then falling back to a lenient match that ignores Shift, so `ctrl+shift+f` and `ctrl+f` stay distinct in terminals that report Shift while a stray uppercase still hits the plain binding.
 
+## Startup paths
+
+`lib.rs::run()` accepts one directory or up to two existing files (default: current directory), using OS-native arguments so non-UTF-8 filenames remain usable. `parse_startup_args` accepts `-vsplit` only after exactly two filenames. `resolve_startup_path` makes a relative path absolute without resolving symlinks. Directories become the app root; files use the first file's parent as root and open through normal `App::open_file` calls, retaining syntax, notebook/recovery handling and editor focus. Two paths must be different files (canonical paths reject aliases of the same file). They open in argument order with the second focused. For `-vsplit`, `split_pane(Vertical)` and `move_tab_to_other_pane` place the first file on the left and the second on the right. Resolution and initial file I/O happen before terminal setup, and a rejected binary in a two-file launch fails instead of leaving a partial layout. Missing paths are errors, not requests to create files.
+
 ## Event Loop
 
 ```

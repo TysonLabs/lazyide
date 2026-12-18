@@ -263,11 +263,25 @@ Or use the in-app keybind editor: `Ctrl+P` > "Keybind Editor"
 
 </details>
 
+## Open a directory or files
+
+```bash
+lazyide                       # Open the current directory
+lazyide /path/to/project      # Open a project directory
+lazyide README.md             # Open an existing file in an editor tab
+lazyide "notes/my notes.md"    # Filenames containing spaces work too
+lazyide first.md second.txt    # Open two files in separate tabs
+lazyide first.md second.txt -vsplit  # First file left, second file right
+```
+
+Opening files uses the first file's parent directory for the Files pane and focuses the editor. Relative and absolute paths are supported, including files in different directories. Each launch accepts one directory or up to two existing, different files; missing files are reported without creating them. With two files, the second is focused. Add `-vsplit` after both filenames to open them side by side instead of in one tab group; the existing pane-focus shortcut (`Alt+W`) switches between them.
+
 ## Build from source
 
 ```bash
 cargo build --release
 cargo run -- /path/to/project
+cargo run -- README.md
 cargo test
 ```
 
