@@ -410,7 +410,7 @@ impl App {
                                 self.gutter_drag_anchor = Some(row);
                                 self.editor_dragging = true;
                             }
-                        } else if markers {
+                        } else if markers && inner_x < number_width + 4 {
                             // Fold/marker area → toggle fold
                             if let Some(row) = self.gutter_row_from_mouse(mouse.row) {
                                 self.toggle_fold_at_row(row);

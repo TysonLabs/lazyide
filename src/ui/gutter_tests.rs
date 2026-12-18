@@ -204,6 +204,21 @@ fn clicks_and_folds_work_at_every_gutter_width() {
 }
 
 #[test]
+fn clicking_the_gutter_padding_does_not_toggle_a_fold() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = open_a(tmp.path());
+    let rows = screen(&mut app);
+    let (gutter, _, markers) = app.gutter_layout();
+    assert!(markers);
+    assert_eq!(cell(&rows, GUTTER_X + gutter - 2, 1), '│');
+    assert_eq!(cell(&rows, GUTTER_X + gutter - 1, 1), ' ');
+
+    click(&mut app, GUTTER_X + gutter - 1, 1);
+
+    assert!(app.active_tab().expect("tab").folded_starts.is_empty());
+}
+
+#[test]
 fn both_panes_of_a_split_use_the_same_gutter_width() {
     for dir in [SplitDirection::Vertical, SplitDirection::Horizontal] {
         let tmp = tempfile::tempdir().expect("tempdir");
