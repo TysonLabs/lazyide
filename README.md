@@ -74,7 +74,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 
 ### Editor
 - **LSP integration** — rust-analyzer completions with inline ghost text, diagnostics, go-to-definition
-- **Syntax highlighting** — Rust, Python, JS/TS, Go, C/C++, PHP, CSS/SCSS, HTML/XML, Shell, JSON/TOML/YAML, Markdown
+- **Syntax highlighting** — Rust, Python, JS/TS, Go, C/C++, Java, C#, Kotlin, Swift, Scala, Zig, Dart, Ruby, Lua, SQL, PHP, CSS/SCSS, HTML/XML, Shell, JSON/TOML/YAML, Markdown
 - **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML). A folded brace block shows `{ ... }` on its header line (other folds show `...`), also with a long header, word wrap, or sideways scroll. The arrow keys (also with `Shift`) skip the hidden lines. A jump to a hidden line (go to line, find, project search result, go to definition, next/previous change, `Ctrl+End`) unfolds the blocks that hide it, and so does an edit that puts the cursor inside a folded block (for example `Enter` at the end of a folded header). Folding a block with the cursor inside it moves the cursor to the block's first line
 - **Bracket pair colorization** — `{}` `()` `[]` colored by nesting depth
 - **Find & replace** — regex search in file, ripgrep-powered project search. Jupyter notebooks (`.ipynb`, any letter case) are searched by their cell text, so a hit jumps to the matching line of the cell view; outputs and metadata are not searched. A notebook that cannot be shown as cells is searched as raw JSON. At most 500 notebooks are searched per query; the status bar says how many were skipped. If ripgrep reports an error (for example an invalid regex), the status bar shows it

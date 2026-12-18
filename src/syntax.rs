@@ -13,6 +13,16 @@ pub(crate) enum SyntaxLang {
     Go,
     C,
     Cpp,
+    Java,
+    CSharp,
+    Kotlin,
+    Swift,
+    Scala,
+    Zig,
+    Dart,
+    Ruby,
+    Lua,
+    Sql,
     Php,
     Css,
     HtmlXml,
@@ -37,6 +47,16 @@ pub(crate) fn syntax_lang_for_path(path: Option<&Path>) -> SyntaxLang {
         // `.h` is shared by both languages; it gets the C keywords.
         "c" | "h" => SyntaxLang::C,
         "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => SyntaxLang::Cpp,
+        "java" => SyntaxLang::Java,
+        "cs" => SyntaxLang::CSharp,
+        "kt" | "kts" => SyntaxLang::Kotlin,
+        "swift" => SyntaxLang::Swift,
+        "scala" | "sc" => SyntaxLang::Scala,
+        "zig" => SyntaxLang::Zig,
+        "dart" => SyntaxLang::Dart,
+        "rb" => SyntaxLang::Ruby,
+        "lua" => SyntaxLang::Lua,
+        "sql" => SyntaxLang::Sql,
         "php" | "phtml" => SyntaxLang::Php,
         "css" | "scss" | "sass" | "less" => SyntaxLang::Css,
         "html" | "htm" | "xml" | "svg" | "xhtml" | "vue" | "svelte" | "astro" | "jsp" | "erb"
@@ -48,15 +68,31 @@ pub(crate) fn syntax_lang_for_path(path: Option<&Path>) -> SyntaxLang {
     }
 }
 
-/// C and C++ share comments, strings, numbers and preprocessor directives.
-pub(crate) fn is_c_family(lang: SyntaxLang) -> bool {
-    matches!(lang, SyntaxLang::C | SyntaxLang::Cpp)
+/// Languages that share C's lexical rules: `//` and `/* */` comments, and
+/// numbers with letters in them (`0x1F`, `10UL`, `1.5f`).
+pub(crate) fn is_c_like(lang: SyntaxLang) -> bool {
+    matches!(
+        lang,
+        SyntaxLang::C
+            | SyntaxLang::Cpp
+            | SyntaxLang::Java
+            | SyntaxLang::CSharp
+            | SyntaxLang::Kotlin
+            | SyntaxLang::Swift
+            | SyntaxLang::Scala
+            | SyntaxLang::Zig
+            | SyntaxLang::Dart
+    )
 }
 
-/// C++ adds its own words to the C keywords.
+/// SQL keywords match in any case; the list is lower case.
 fn is_keyword(lang: SyntaxLang, token: &str) -> bool {
-    keywords_for_lang(lang).contains(&token)
-        || (lang == SyntaxLang::Cpp && keywords_for_lang(SyntaxLang::C).contains(&token))
+    let keywords = keywords_for_lang(lang);
+    if lang == SyntaxLang::Sql {
+        keywords.contains(&token.to_ascii_lowercase().as_str())
+    } else {
+        keywords.contains(&token)
+    }
 }
 
 pub(crate) fn is_ident_char(ch: char) -> bool {
@@ -238,8 +274,68 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
             "typeof_unqual",
             "NULL",
         ],
-        // The words C++ adds to C; `is_keyword` also checks the C list.
+        // Every C keyword, then the words C++ adds.
         SyntaxLang::Cpp => &[
+            "auto",
+            "break",
+            "case",
+            "char",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extern",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "inline",
+            "int",
+            "long",
+            "register",
+            "restrict",
+            "return",
+            "short",
+            "signed",
+            "sizeof",
+            "static",
+            "struct",
+            "switch",
+            "typedef",
+            "union",
+            "unsigned",
+            "void",
+            "volatile",
+            "while",
+            "_Alignas",
+            "_Alignof",
+            "_Atomic",
+            "_BitInt",
+            "_Bool",
+            "_Complex",
+            "_Decimal128",
+            "_Decimal32",
+            "_Decimal64",
+            "_Generic",
+            "_Imaginary",
+            "_Noreturn",
+            "_Static_assert",
+            "_Thread_local",
+            "alignas",
+            "alignof",
+            "bool",
+            "constexpr",
+            "false",
+            "nullptr",
+            "static_assert",
+            "thread_local",
+            "true",
+            "typeof",
+            "typeof_unqual",
+            "NULL",
             "and",
             "and_eq",
             "asm",
@@ -293,6 +389,526 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
             "xor",
             "xor_eq",
         ],
+        SyntaxLang::Java => &[
+            "abstract",
+            "assert",
+            "boolean",
+            "break",
+            "byte",
+            "case",
+            "catch",
+            "char",
+            "class",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extends",
+            "final",
+            "finally",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "implements",
+            "import",
+            "instanceof",
+            "int",
+            "interface",
+            "long",
+            "native",
+            "new",
+            "package",
+            "private",
+            "protected",
+            "public",
+            "record",
+            "return",
+            "sealed",
+            "short",
+            "static",
+            "super",
+            "switch",
+            "synchronized",
+            "this",
+            "throw",
+            "throws",
+            "transient",
+            "try",
+            "var",
+            "void",
+            "volatile",
+            "while",
+            "yield",
+            "true",
+            "false",
+            "null",
+        ],
+        SyntaxLang::CSharp => &[
+            "abstract",
+            "as",
+            "async",
+            "await",
+            "base",
+            "bool",
+            "break",
+            "byte",
+            "case",
+            "catch",
+            "char",
+            "checked",
+            "class",
+            "const",
+            "continue",
+            "decimal",
+            "default",
+            "delegate",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "event",
+            "explicit",
+            "extern",
+            "false",
+            "finally",
+            "fixed",
+            "float",
+            "for",
+            "foreach",
+            "get",
+            "goto",
+            "if",
+            "implicit",
+            "in",
+            "int",
+            "interface",
+            "internal",
+            "is",
+            "lock",
+            "long",
+            "namespace",
+            "new",
+            "null",
+            "object",
+            "operator",
+            "out",
+            "override",
+            "params",
+            "partial",
+            "private",
+            "protected",
+            "public",
+            "readonly",
+            "record",
+            "ref",
+            "return",
+            "sbyte",
+            "sealed",
+            "set",
+            "short",
+            "sizeof",
+            "stackalloc",
+            "static",
+            "string",
+            "struct",
+            "switch",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typeof",
+            "uint",
+            "ulong",
+            "unchecked",
+            "unsafe",
+            "ushort",
+            "using",
+            "var",
+            "virtual",
+            "void",
+            "volatile",
+            "where",
+            "while",
+            "yield",
+        ],
+        SyntaxLang::Kotlin => &[
+            "abstract",
+            "annotation",
+            "as",
+            "break",
+            "by",
+            "catch",
+            "class",
+            "companion",
+            "const",
+            "constructor",
+            "continue",
+            "data",
+            "do",
+            "else",
+            "enum",
+            "false",
+            "final",
+            "finally",
+            "for",
+            "fun",
+            "get",
+            "if",
+            "import",
+            "in",
+            "infix",
+            "init",
+            "inline",
+            "interface",
+            "internal",
+            "is",
+            "lateinit",
+            "null",
+            "object",
+            "open",
+            "operator",
+            "override",
+            "package",
+            "private",
+            "protected",
+            "public",
+            "return",
+            "sealed",
+            "set",
+            "super",
+            "suspend",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typealias",
+            "val",
+            "var",
+            "vararg",
+            "when",
+            "where",
+            "while",
+        ],
+        SyntaxLang::Swift => &[
+            "actor",
+            "any",
+            "as",
+            "associatedtype",
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "continue",
+            "default",
+            "defer",
+            "deinit",
+            "do",
+            "else",
+            "enum",
+            "extension",
+            "fallthrough",
+            "false",
+            "fileprivate",
+            "final",
+            "for",
+            "func",
+            "guard",
+            "if",
+            "import",
+            "in",
+            "init",
+            "inout",
+            "internal",
+            "is",
+            "lazy",
+            "let",
+            "mutating",
+            "nil",
+            "open",
+            "operator",
+            "override",
+            "private",
+            "protocol",
+            "public",
+            "repeat",
+            "rethrows",
+            "return",
+            "self",
+            "Self",
+            "some",
+            "static",
+            "struct",
+            "subscript",
+            "super",
+            "switch",
+            "throw",
+            "throws",
+            "true",
+            "try",
+            "typealias",
+            "var",
+            "weak",
+            "where",
+            "while",
+        ],
+        SyntaxLang::Scala => &[
+            "abstract",
+            "case",
+            "catch",
+            "class",
+            "def",
+            "do",
+            "else",
+            "enum",
+            "export",
+            "extends",
+            "false",
+            "final",
+            "finally",
+            "for",
+            "given",
+            "if",
+            "implicit",
+            "import",
+            "lazy",
+            "match",
+            "new",
+            "null",
+            "object",
+            "override",
+            "package",
+            "private",
+            "protected",
+            "return",
+            "sealed",
+            "super",
+            "then",
+            "this",
+            "throw",
+            "trait",
+            "true",
+            "try",
+            "type",
+            "using",
+            "val",
+            "var",
+            "while",
+            "with",
+            "yield",
+        ],
+        SyntaxLang::Zig => &[
+            "align",
+            "allowzero",
+            "and",
+            "anyframe",
+            "anytype",
+            "asm",
+            "async",
+            "await",
+            "break",
+            "callconv",
+            "catch",
+            "comptime",
+            "const",
+            "continue",
+            "defer",
+            "else",
+            "enum",
+            "errdefer",
+            "error",
+            "export",
+            "extern",
+            "false",
+            "fn",
+            "for",
+            "if",
+            "inline",
+            "noalias",
+            "noinline",
+            "nosuspend",
+            "null",
+            "opaque",
+            "or",
+            "orelse",
+            "packed",
+            "pub",
+            "resume",
+            "return",
+            "struct",
+            "suspend",
+            "switch",
+            "test",
+            "threadlocal",
+            "true",
+            "try",
+            "undefined",
+            "union",
+            "unreachable",
+            "usingnamespace",
+            "var",
+            "volatile",
+            "while",
+        ],
+        SyntaxLang::Dart => &[
+            "abstract",
+            "as",
+            "assert",
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "covariant",
+            "default",
+            "deferred",
+            "do",
+            "dynamic",
+            "else",
+            "enum",
+            "export",
+            "extends",
+            "extension",
+            "external",
+            "factory",
+            "false",
+            "final",
+            "finally",
+            "for",
+            "Function",
+            "get",
+            "if",
+            "implements",
+            "import",
+            "in",
+            "interface",
+            "is",
+            "late",
+            "library",
+            "mixin",
+            "new",
+            "null",
+            "on",
+            "operator",
+            "part",
+            "required",
+            "rethrow",
+            "return",
+            "sealed",
+            "set",
+            "show",
+            "static",
+            "super",
+            "switch",
+            "sync",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typedef",
+            "var",
+            "void",
+            "when",
+            "while",
+            "with",
+            "yield",
+        ],
+        SyntaxLang::Ruby => &[
+            "alias", "and", "begin", "break", "case", "class", "def", "defined", "do", "else",
+            "elsif", "end", "ensure", "false", "for", "if", "in", "module", "next", "nil", "not",
+            "or", "redo", "require", "rescue", "retry", "return", "self", "super", "then", "true",
+            "undef", "unless", "until", "when", "while", "yield",
+        ],
+        SyntaxLang::Lua => &[
+            "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
+            "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until",
+            "while",
+        ],
+        SyntaxLang::Sql => &[
+            "add",
+            "all",
+            "alter",
+            "and",
+            "as",
+            "asc",
+            "begin",
+            "between",
+            "boolean",
+            "by",
+            "case",
+            "column",
+            "commit",
+            "constraint",
+            "create",
+            "cross",
+            "date",
+            "default",
+            "delete",
+            "desc",
+            "distinct",
+            "drop",
+            "else",
+            "end",
+            "exists",
+            "false",
+            "foreign",
+            "from",
+            "full",
+            "group",
+            "having",
+            "if",
+            "in",
+            "index",
+            "inner",
+            "insert",
+            "int",
+            "integer",
+            "into",
+            "is",
+            "join",
+            "key",
+            "left",
+            "like",
+            "limit",
+            "not",
+            "null",
+            "numeric",
+            "offset",
+            "on",
+            "or",
+            "order",
+            "outer",
+            "primary",
+            "references",
+            "returning",
+            "right",
+            "rollback",
+            "select",
+            "set",
+            "table",
+            "text",
+            "then",
+            "timestamp",
+            "transaction",
+            "true",
+            "union",
+            "unique",
+            "update",
+            "values",
+            "varchar",
+            "view",
+            "when",
+            "where",
+            "with",
+        ],
         SyntaxLang::Shell => &[
             "if", "then", "else", "fi", "for", "do", "done", "while", "case", "esac", "function",
             "export", "local",
@@ -303,11 +919,21 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
 
 pub(crate) fn comment_start_for_lang(lang: SyntaxLang) -> Option<&'static str> {
     match lang {
-        SyntaxLang::Rust | SyntaxLang::JsTs | SyntaxLang::Go | SyntaxLang::C | SyntaxLang::Cpp => {
-            Some("//")
-        }
+        SyntaxLang::Rust
+        | SyntaxLang::JsTs
+        | SyntaxLang::Go
+        | SyntaxLang::C
+        | SyntaxLang::Cpp
+        | SyntaxLang::Java
+        | SyntaxLang::CSharp
+        | SyntaxLang::Kotlin
+        | SyntaxLang::Swift
+        | SyntaxLang::Scala
+        | SyntaxLang::Zig
+        | SyntaxLang::Dart => Some("//"),
         SyntaxLang::Php | SyntaxLang::Css => Some("/*"),
-        SyntaxLang::Python | SyntaxLang::Shell => Some("#"),
+        SyntaxLang::Python | SyntaxLang::Shell | SyntaxLang::Ruby => Some("#"),
+        SyntaxLang::Lua | SyntaxLang::Sql => Some("--"),
         SyntaxLang::HtmlXml | SyntaxLang::Json | SyntaxLang::Markdown | SyntaxLang::Plain => None,
     }
 }
@@ -413,14 +1039,16 @@ pub(crate) fn highlight_line(
     if is_block_comment_lang && (trimmed.starts_with('*') || trimmed.starts_with("*/")) {
         return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
     }
-    if is_c_family(lang) {
+    if is_c_like(lang) {
         // The same heuristic, but `*p = 1;` is code: only ` * text`, a bare `*` and `*/` count.
         if trimmed == "*" || trimmed.starts_with("* ") || trimmed.starts_with("*/") {
             return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
         }
-        // Preprocessor directive: `#include`, `#define`, `# ifdef`. The rest of
+        // Preprocessor directive: `#include`, `#define`, `# ifdef`, C# `#region`. The rest of
         // the line is highlighted as code, except the `<file>` of an include.
-        if let Some(after_hash) = trimmed.strip_prefix('#') {
+        if matches!(lang, SyntaxLang::C | SyntaxLang::Cpp | SyntaxLang::CSharp)
+            && let Some(after_hash) = trimmed.strip_prefix('#')
+        {
             let name = after_hash.trim_start();
             let name_len = name.bytes().take_while(|b| b.is_ascii_alphabetic()).count();
             i = line.len() - name.len() + name_len;
@@ -440,7 +1068,7 @@ pub(crate) fn highlight_line(
     while i < bytes.len() {
         if let Some(comment) = comment_start_for_lang(lang) {
             // C has both forms: `//` is its toggle prefix, `/* */` is styled here too.
-            if (comment == "/*" || is_c_family(lang)) && line[i..].starts_with("/*") {
+            if (comment == "/*" || is_c_like(lang)) && line[i..].starts_with("/*") {
                 // Style only the block segment when it closes on this line.
                 if let Some(close_rel) = line[i + 2..].find("*/") {
                     let end = i + 2 + close_rel + 2;
@@ -480,11 +1108,11 @@ pub(crate) fn highlight_line(
             i += ch.len_utf8();
             while i < bytes.len() {
                 let c = line[i..].chars().next().unwrap_or('\0');
-                // C: keep `0x1F`, `10UL` and `1.5f` as one number.
+                // C-like: keep `0x1F`, `10UL` and `1.5f` as one number.
                 if c.is_ascii_digit()
                     || c == '_'
                     || c == '.'
-                    || (is_c_family(lang) && c.is_ascii_alphanumeric())
+                    || (is_c_like(lang) && c.is_ascii_alphanumeric())
                     // C++ digit separator: `1'000'000`.
                     || (lang == SyntaxLang::Cpp
                         && c == '\''
@@ -993,6 +1621,218 @@ mod syntax_and_lang_tests {
         // C has no digit separator.
         let c = spans(SyntaxLang::C, "int n = 1'000'000;");
         assert!(!c.iter().any(|(text, _)| text == "1'000'000"), "{c:?}");
+    }
+
+    /// (file, language, a line of code, a keyword in it, a plain name in it, a comment)
+    const MORE_LANGS: &[(&str, SyntaxLang, &str, &str, &str, &str)] = &[
+        (
+            "A.java",
+            SyntaxLang::Java,
+            "public final class Box extends Base {",
+            "extends",
+            "Box",
+            "// note",
+        ),
+        (
+            "A.cs",
+            SyntaxLang::CSharp,
+            "internal sealed class Box : Base {",
+            "sealed",
+            "Box",
+            "// note",
+        ),
+        (
+            "a.kt",
+            SyntaxLang::Kotlin,
+            "suspend fun load(id: Int): Box {",
+            "suspend",
+            "load",
+            "// note",
+        ),
+        (
+            "a.kts",
+            SyntaxLang::Kotlin,
+            "val box = Box()",
+            "val",
+            "box",
+            "// note",
+        ),
+        (
+            "a.swift",
+            SyntaxLang::Swift,
+            "guard let box = find(id) else {",
+            "guard",
+            "box",
+            "// note",
+        ),
+        (
+            "a.scala",
+            SyntaxLang::Scala,
+            "sealed trait Shape extends Base {",
+            "trait",
+            "Shape",
+            "// note",
+        ),
+        (
+            "a.zig",
+            SyntaxLang::Zig,
+            "pub fn main() void {",
+            "pub",
+            "main",
+            "// note",
+        ),
+        (
+            "a.dart",
+            SyntaxLang::Dart,
+            "final box = await load(id);",
+            "await",
+            "box",
+            "// note",
+        ),
+        (
+            "a.rb",
+            SyntaxLang::Ruby,
+            "def load(id) unless ready",
+            "unless",
+            "load",
+            "# note",
+        ),
+        (
+            "a.lua",
+            SyntaxLang::Lua,
+            "local function load(id)",
+            "local",
+            "load",
+            "-- note",
+        ),
+        (
+            "a.sql",
+            SyntaxLang::Sql,
+            "select name from users",
+            "select",
+            "users",
+            "-- note",
+        ),
+    ];
+
+    fn span_style(lang: SyntaxLang, line: &str, text: &str) -> Style {
+        highlight_line(line, lang, &create_test_theme(), 0, &BC)
+            .spans
+            .iter()
+            .find(|s| s.content == text)
+            .unwrap_or_else(|| panic!("no span {text:?} in {line:?}"))
+            .style
+    }
+
+    #[test]
+    fn more_languages_have_keywords_and_comments() {
+        let theme = create_test_theme();
+        let keyword = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let base = Style::default().fg(theme.fg);
+        let comment = Style::default().fg(theme.comment);
+        for (file, lang, code, word, name, note) in MORE_LANGS {
+            assert_eq!(syntax_lang_for_path(Some(Path::new(file))), *lang, "{file}");
+            let prefix = note.split(' ').next().expect("prefix");
+            assert_eq!(
+                comment_prefix_for_path(Path::new(file)),
+                Some(prefix),
+                "{file}"
+            );
+            let line = format!("{code} {note}");
+            assert_eq!(span_style(*lang, &line, word), keyword, "{file} {word}");
+            assert_eq!(span_style(*lang, &line, name), base, "{file} {name}");
+            assert_eq!(span_style(*lang, &line, note), comment, "{file} {note}");
+            // A comment mark inside a string is not a comment.
+            let quoted = format!("x = \"{note}\"");
+            assert_eq!(
+                span_style(*lang, &quoted, &format!("\"{note}\"")),
+                Style::default().fg(theme.syntax_string),
+                "{file}"
+            );
+        }
+    }
+
+    #[test]
+    fn c_like_languages_share_block_comments_and_numbers() {
+        let theme = create_test_theme();
+        let comment = Style::default().fg(theme.comment);
+        let number = Style::default().fg(theme.syntax_number);
+        for lang in [
+            SyntaxLang::Java,
+            SyntaxLang::CSharp,
+            SyntaxLang::Kotlin,
+            SyntaxLang::Swift,
+            SyntaxLang::Scala,
+            SyntaxLang::Zig,
+            SyntaxLang::Dart,
+        ] {
+            assert!(is_c_like(lang));
+            let line = "x = /* one */ 0x1F + 10L;";
+            assert_eq!(span_style(lang, line, "/* one */"), comment, "{lang:?}");
+            assert_eq!(span_style(lang, line, "0x1F"), number, "{lang:?}");
+            assert_eq!(span_style(lang, line, "10L"), number, "{lang:?}");
+            assert_eq!(span_style(lang, " * doc line", " * doc line"), comment);
+        }
+        // Not for the others: `10L` splits and `/*` is not a comment.
+        for lang in [SyntaxLang::Ruby, SyntaxLang::Lua, SyntaxLang::Sql] {
+            assert!(!is_c_like(lang));
+            assert_eq!(span_style(lang, "x = 10L", "10"), number, "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn sql_keywords_match_in_any_case() {
+        let theme = create_test_theme();
+        let keyword = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let line = "SELECT name From users where id = 1 -- one row";
+        for word in ["SELECT", "From", "where"] {
+            assert_eq!(span_style(SyntaxLang::Sql, line, word), keyword, "{word}");
+        }
+        assert_eq!(
+            span_style(SyntaxLang::Sql, line, "name"),
+            Style::default().fg(theme.fg)
+        );
+        // Other languages stay case sensitive.
+        assert_eq!(
+            span_style(SyntaxLang::Lua, "LOCAL x", "LOCAL"),
+            Style::default().fg(theme.fg)
+        );
+    }
+
+    #[test]
+    fn directives_are_for_c_cpp_and_csharp_only() {
+        let theme = create_test_theme();
+        let directive = Style::default()
+            .fg(theme.syntax_tag)
+            .add_modifier(Modifier::BOLD);
+        assert_eq!(
+            span_style(SyntaxLang::CSharp, "#region Helpers", "#region"),
+            directive
+        );
+        for lang in [SyntaxLang::Java, SyntaxLang::Kotlin, SyntaxLang::Zig] {
+            let line = highlight_line("#region Helpers", lang, &theme, 0, &BC);
+            assert!(line.spans.iter().all(|s| s.style != directive), "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn every_keyword_list_is_free_of_duplicates() {
+        for (_, lang, ..) in MORE_LANGS {
+            let words = keywords_for_lang(*lang);
+            assert!(!words.is_empty());
+            let unique: std::collections::HashSet<_> = words.iter().collect();
+            assert_eq!(unique.len(), words.len(), "{lang:?}");
+        }
+        let cpp = keywords_for_lang(SyntaxLang::Cpp);
+        for word in keywords_for_lang(SyntaxLang::C) {
+            assert!(cpp.contains(word), "{word}");
+        }
+        let unique: std::collections::HashSet<_> = cpp.iter().collect();
+        assert_eq!(unique.len(), cpp.len());
     }
 
     #[test]
