@@ -95,7 +95,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Change navigation** — `Alt+N` / `Alt+P` jump to the next / previous changed region
 
 ### Interface
-- **33 themes** — dark and light, with live preview browser. Theme credits: Adwaita Dark is a port of the [Helix editor theme](https://github.com/helix-editor/helix/blob/master/runtime/themes/adwaita-dark.toml) by Mofiqul Islam (Helix is licensed MPL-2.0), built on the GNOME Adwaita palette; first ported to lazyide by @dxhize
+- **33 themes** — dark and light, with live preview browser. Theme credits: Adwaita Dark uses the palette of [adwaita.nvim](https://github.com/Mofiqul/adwaita.nvim) by Mofiqul Islam (MIT), and was proposed for lazyide by [@dxhize](https://github.com/dxhize)
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
 - **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
