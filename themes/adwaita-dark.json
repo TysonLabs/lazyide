@@ -1,0 +1,30 @@
+{
+  "name": "Adwaita Dark",
+  "type": "dark",
+  "source": "https://github.com/helix-editor/helix/blob/master/runtime/themes/adwaita-dark.toml",
+  "sourceLicense": "MPL-2.0 (Helix repository licence)",
+  "author": "Mofiqul Islam (Helix theme); ported to lazyide by dxhize",
+  "description": "Port of the Helix editor's Adwaita Dark theme, built on the GNOME Adwaita palette",
+  "colors": {
+    "background": "#1c1c1f",
+    "backgroundAlt": "#28282c",
+    "foreground": "#deddda",
+    "foregroundMuted": "#9a9996",
+    "selection": "#193d66",
+    "border": "#77767b",
+    "accent": "#ffa348",
+    "accentSecondary": "#62a0ea",
+    "red": "#f66151",
+    "yellow": "#f8e45c",
+    "green": "#33b2a4",
+    "purple": "#dc8add",
+    "cyan": "#99c1f1"
+  },
+  "syntax": {
+    "comment": "#b0afac",
+    "string": "#5bc8af",
+    "number": "#93ddc2",
+    "tag": "#5bc8af",
+    "attribute": "#ffbe6f"
+  }
+}

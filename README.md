@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/TysonLabs/lazyide/ci.yml?label=ci)](https://github.com/TysonLabs/lazyide/actions)
 ![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-brightgreen)
 
-A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 32 themes, and customizable keybindings — all in a single binary.
+A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 33 themes, and customizable keybindings — all in a single binary.
 
 A full IDE experience anywhere you have a terminal. SSH into a server, run `lazyide`, and pair with your agentic coding tool.
 
@@ -95,7 +95,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Change navigation** — `Alt+N` / `Alt+P` jump to the next / previous changed region
 
 ### Interface
-- **32 themes** — dark and light, with live preview browser
+- **33 themes** — dark and light, with live preview browser. Theme credits: Adwaita Dark is a port of the [Helix editor theme](https://github.com/helix-editor/helix/blob/master/runtime/themes/adwaita-dark.toml) by Mofiqul Islam (Helix is licensed MPL-2.0), built on the GNOME Adwaita palette; first ported to lazyide by @dxhize
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
