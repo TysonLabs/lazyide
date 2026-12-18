@@ -140,6 +140,22 @@ fn folded_indentation_block_shows_dots_without_braces() {
 }
 
 #[test]
+fn indentation_fold_ending_with_a_nested_brace_has_no_brace_marker() {
+    let lines = [
+        "let value =",
+        "    Foo {",
+        "        field: 1,",
+        "    };",
+        "after();",
+    ];
+    let (_dir, mut app, mut term) = setup("rs", &lines, false, 80);
+    app.toggle_fold_at_row(0);
+    draw(&mut app, &mut term);
+    assert_eq!(code_row(&app, &term, 0).trim_end(), "let value = ...");
+    assert_eq!(code_row(&app, &term, 1).trim_end(), "after();");
+}
+
+#[test]
 fn marker_stays_visible_on_a_long_header_at_any_horizontal_scroll() {
     let header = long_header();
     let (_dir, mut app, mut term) =
@@ -337,6 +353,24 @@ fn up_passes_a_wrapped_folded_header() {
     assert_eq!(cursor(&app).0, 1);
     down(&mut app);
     assert_eq!(cursor(&app).0, 4);
+}
+
+#[test]
+fn shift_up_and_down_preserve_the_column_within_a_wrapped_line() {
+    let line = "abcdefghijklmnopqrstuvwxyz".repeat(6);
+    let (_dir, mut app, _term) = setup("txt", &[&line, "after"], true, 60);
+    let second_start = app.active_tab().unwrap().visible_row_starts[1];
+    assert!(second_start > 3, "line must wrap");
+
+    jump(&mut app, 0, 3);
+    press(&mut app, KeyCode::Down, KeyModifiers::SHIFT);
+    assert_eq!(cursor(&app), (0, second_start + 3));
+    assert_eq!(
+        app.active_tab().unwrap().editor.selection_range(),
+        Some(((0, 3), (0, second_start + 3)))
+    );
+    press(&mut app, KeyCode::Up, KeyModifiers::SHIFT);
+    assert_eq!(cursor(&app), (0, 3));
 }
 
 #[test]

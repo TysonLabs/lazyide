@@ -802,6 +802,8 @@ impl App {
         } else {
             cursor_vis.saturating_sub(1)
         };
+        let cursor_start = tab.visible_row_starts.get(cursor_vis).copied().unwrap_or(0);
+        let visual_col = cursor_col.saturating_sub(cursor_start);
         let target_row = tab
             .visible_rows_map
             .get(target_vis)
@@ -826,7 +828,10 @@ impl App {
         } else {
             target_end
         };
-        let target_col = cursor_col.max(target_start).min(last_col).min(line_len);
+        let target_col = target_start
+            .saturating_add(visual_col)
+            .min(last_col)
+            .min(line_len);
         if let Some(tab) = self.active_tab_mut() {
             if !select {
                 tab.editor.cancel_selection();

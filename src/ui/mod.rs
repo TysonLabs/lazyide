@@ -59,10 +59,10 @@ fn fold_marker_style(theme: &crate::theme::Theme) -> Style {
 /// Columns of the widest fold marker, `{ ... }`.
 pub(crate) const FOLD_MARKER_WIDTH: usize = 7;
 
-/// Marker drawn after a folded header: `{ ... }` for a brace block, ` ...` for
-/// any other fold. `open` is false when the header text keeps its own `{`.
-fn fold_marker_spans(brace: bool, open: bool, theme: &crate::theme::Theme) -> Vec<Span<'static>> {
-    let mut spans = vec![Span::raw(if open { "{ " } else { " " })];
+/// Marker drawn after a folded header: `{ ... }` for a brace block (it stands
+/// in for the header's trailing `{`), ` ...` for any other fold.
+fn fold_marker_spans(brace: bool, theme: &crate::theme::Theme) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::raw(if brace { "{ " } else { " " })];
     spans.push(Span::styled("...", fold_marker_style(theme)));
     if brace {
         spans.push(Span::raw(" }"));
@@ -621,15 +621,18 @@ fn render_editor_pane(
                 .map(|fr| fr.end_line)
                 .max()
         {
-            let brace = lines_ref
-                .get(end_line)
-                .is_some_and(|l| l.trim_start().starts_with('}'));
+            // A brace block: the header ends with `{` and the last hidden
+            // line starts with `}`. An indentation fold whose body merely ends
+            // with a nested `}` keeps the plain marker.
             let text_len = segment_text.trim_end().len();
-            let open = brace && segment_text[..text_len].ends_with('{');
-            if open {
+            let brace = segment_text[..text_len].ends_with('{')
+                && lines_ref
+                    .get(end_line)
+                    .is_some_and(|l| l.trim_start().starts_with('}'));
+            if brace {
                 segment_text.truncate(text_len - 1);
             }
-            fold_marker_spans(brace, open, theme)
+            fold_marker_spans(brace, theme)
         } else {
             Vec::new()
         };
