@@ -50,6 +50,7 @@ pub(crate) enum CommandAction {
     FindInFile,
     FindInProject,
     SaveFile,
+    ReopenClosedFile,
     RefreshTree,
     ToggleFiles,
     GotoDefinition,

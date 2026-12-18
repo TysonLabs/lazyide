@@ -391,6 +391,10 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
             &[
                 (&kb.display_for(KeyAction::Save), "save"),
                 (&kb.display_for(KeyAction::CloseTab), "close tab"),
+                (
+                    &kb.display_for(KeyAction::ReopenClosedFile),
+                    "reopen closed file",
+                ),
                 (&kb.display_for(KeyAction::NewFile), "new file"),
                 (&kb.display_for(KeyAction::Quit), "quit"),
             ],

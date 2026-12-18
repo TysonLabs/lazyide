@@ -99,7 +99,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
 - **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. A new status message (for example a failed save) brings the status bar back for 3 seconds, then the row returns to the code. Turning slim mode on shows no message
-- **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
+- **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators. `Ctrl+Shift+W` (palette: **Reopen Last Closed File**) restores the most recently closed file as the active tab in the focused pane without replacing another buffer. Repeat to reopen older files (up to 20, current session only). Files reopen from disk; discarded unsaved edits are not recovered. The shortcut is customizable in the keybind editor or as `reopen_closed_file` in `keybinds.json`.
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
 - **Resizable gutter** — drag the line between the line numbers and the code to make the gutter wider or narrower (4 to 20 columns). A `↔` handle shows on that line under the pointer. A narrow gutter shows only the line numbers and hides the fold, diagnostic and git markers; folding by key still works. The gutter never cuts off a line number. The width is saved between sessions and applies to both panes of a split
 - **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted and `...` on rows with a folded block; click or drag to scroll, `Alt+I` to toggle
@@ -174,6 +174,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Ctrl+O` | Quick open (fuzzy search) |
 | `Ctrl+S` | Save |
 | `Ctrl+W` | Close tab |
+| `Ctrl+Shift+W` | Reopen last closed file in focused pane |
 | `Ctrl+Q` | Quit (press twice if unsaved) |
 | `Ctrl+B` | Toggle file tree |
 | `Ctrl+F` | Find in file |
@@ -255,6 +256,7 @@ Override any shortcut in `~/.config/lazyide/keybinds.json`:
 {
   "save": "ctrl+s",
   "redo": ["ctrl+shift+z", "ctrl+y"],
+  "reopen_closed_file": "ctrl+shift+w",
   "fold_toggle": "ctrl+j"
 }
 ```

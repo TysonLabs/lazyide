@@ -34,6 +34,8 @@ mod notebook_cmds;
 mod notebook_io;
 mod notebook_run;
 mod panes;
+#[cfg(test)]
+mod reopen_tests;
 mod search;
 
 pub(crate) struct ContextMenuState {
@@ -128,6 +130,8 @@ pub(crate) struct App {
     pub(crate) focus: Focus,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active_tab: usize,
+    /// Most recent explicit file closes, oldest first; session-only paths.
+    pub(crate) closed_files: Vec<PathBuf>,
     pub(crate) last_tree_click: Option<(Instant, usize)>,
     pub(crate) status: String,
     pub(crate) status_set_at: Option<Instant>,

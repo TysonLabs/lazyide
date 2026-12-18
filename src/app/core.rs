@@ -62,6 +62,7 @@ impl App {
             focus: Focus::Tree,
             tabs: Vec::new(),
             active_tab: 0,
+            closed_files: Vec::new(),
             last_tree_click: None,
             status: String::new(),
             status_set_at: None,
@@ -276,7 +277,7 @@ impl App {
                             "Open file was removed externally (unsaved buffer preserved)",
                         );
                     } else {
-                        self.close_file();
+                        self.close_tab_without_history(self.active_tab);
                         self.set_status("Open file was removed externally");
                     }
                 } else if !self.is_dirty() {
@@ -539,6 +540,7 @@ impl App {
             CommandAction::FindInFile,
             CommandAction::FindInProject,
             CommandAction::SaveFile,
+            CommandAction::ReopenClosedFile,
             CommandAction::RefreshTree,
             CommandAction::ToggleFiles,
             CommandAction::GotoDefinition,
@@ -628,6 +630,7 @@ impl App {
             CommandAction::SaveFile => {
                 self.save_file()?;
             }
+            CommandAction::ReopenClosedFile => self.reopen_last_closed_file()?,
             CommandAction::RefreshTree => {
                 self.rebuild_tree()?;
                 self.set_status("Tree refreshed");

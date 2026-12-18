@@ -84,11 +84,18 @@ impl App {
         indices.sort_unstable();
         indices.reverse();
         for idx in indices {
-            self.close_tab_at(idx);
+            self.close_tab_without_history(idx);
         }
     }
 
     fn retarget_tabs_for_rename(&mut self, from: &Path, to: &Path) {
+        for path in &mut self.closed_files {
+            if path == from {
+                *path = to.to_path_buf();
+            } else if let Ok(suffix) = path.strip_prefix(from) {
+                *path = to.join(suffix);
+            }
+        }
         for tab in self.all_tabs_mut() {
             if tab.path == from {
                 tab.path = to.to_path_buf();
@@ -134,7 +141,7 @@ impl App {
             };
             let was_active = app.active_tab;
             let is_preview = app.tabs[idx].is_preview;
-            app.close_tab_at(idx);
+            app.close_tab_without_history(idx);
             let before = app.tabs.len();
             let mut active = was_active;
             if app.open_file_as(path.to_path_buf(), is_preview).is_ok() && app.tabs.len() > before {

@@ -61,6 +61,7 @@ pub(crate) fn command_action_label(action: CommandAction) -> &'static str {
         CommandAction::FindInFile => "Find in File",
         CommandAction::FindInProject => "Search in Project",
         CommandAction::SaveFile => "Save File",
+        CommandAction::ReopenClosedFile => "Reopen Last Closed File",
         CommandAction::RefreshTree => "Refresh Tree",
         CommandAction::ToggleFiles => "Toggle Files Pane",
         CommandAction::GotoDefinition => "Go to Definition",

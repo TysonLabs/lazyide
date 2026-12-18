@@ -415,7 +415,7 @@ impl App {
         // If opening as preview, replace existing preview tab
         if as_preview {
             if let Some(idx) = self.tabs.iter().position(|t| t.is_preview) {
-                self.close_tab_at(idx);
+                self.close_tab_without_history(idx);
                 // Insert new tab at the same position
                 self.tabs.insert(idx, tab);
                 self.active_tab = idx;
@@ -509,7 +509,36 @@ impl App {
         self.close_tab_at(self.active_tab);
     }
 
+    pub(crate) fn reopen_last_closed_file(&mut self) -> io::Result<()> {
+        let Some(path) = self.closed_files.pop() else {
+            self.set_status("No recently closed files");
+            return Ok(());
+        };
+        let focused_first = self.focused_pane_first;
+        self.open_file(path)?;
+        // Normal open focuses an existing tab in the other pane. Bring that
+        // tab back here instead of duplicating it or replacing another buffer.
+        if self.focused_pane_first != focused_first {
+            self.move_tab_to_other_pane();
+        }
+        Ok(())
+    }
+
     pub(crate) fn close_tab_at(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let path = tab.path.clone();
+        self.closed_files.retain(|closed| closed != &path);
+        self.closed_files.push(path);
+        if self.closed_files.len() > 20 {
+            self.closed_files.remove(0);
+        }
+        self.close_tab_without_history(idx);
+    }
+
+    /// Internal replacement/deletion is not a user closing an editor tab.
+    pub(crate) fn close_tab_without_history(&mut self, idx: usize) {
         if idx >= self.tabs.len() {
             return;
         }

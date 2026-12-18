@@ -479,6 +479,7 @@ impl App {
                     }
                 }
             }
+            KeyAction::ReopenClosedFile => self.reopen_last_closed_file()?,
             KeyAction::Quit => {
                 if self.any_tab_dirty() {
                     if matches!(self.pending, PendingAction::Quit) {
