@@ -608,6 +608,7 @@ mod tests {
             C::FindInFile,
             C::FindInProject,
             C::SaveFile,
+            C::ReopenClosedFile,
             C::RefreshTree,
             C::ToggleFiles,
             C::GotoDefinition,

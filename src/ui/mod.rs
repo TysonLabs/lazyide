@@ -245,7 +245,7 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
     // In slim mode with no new message `status_area` is empty and nothing is
     // drawn.
-    status_bar::render_status_bar(&*app, frame, status_area);
+    status_bar::render_status_bar(app, frame, status_area);
 
     if app.menu_open {
         render_menu(app, frame);
@@ -277,7 +277,11 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if app.editor_context_menu_open {
         render_editor_context_menu(app, frame);
     }
-    if app.prompt.is_some() {
+    if app
+        .prompt
+        .as_ref()
+        .is_some_and(|p| !matches!(p.mode, crate::types::PromptMode::SaveUntitled { .. }))
+    {
         render_prompt(app, frame);
     }
     if matches!(app.pending, PendingAction::ClosePrompt) {
@@ -308,11 +312,14 @@ fn render_tab_bar(app: &mut App, frame: &mut Frame<'_>, area: Rect, theme: &crat
         spans.push(Span::styled(" Working View", base.fg(theme.fg_muted)));
     }
     for (i, tab) in app.tabs.iter().enumerate() {
-        let fname = tab
-            .path
-            .file_name()
-            .map(|f| f.to_string_lossy().to_string())
-            .unwrap_or_else(|| "untitled".to_string());
+        let fname = if tab.untitled {
+            "Untitled".to_string()
+        } else {
+            tab.path
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_else(|| "untitled".to_string())
+        };
         let marker = if tab.dirty { "● " } else { "" };
         let name_text = format!(" {marker}{fname} ");
         let close_text = "× ";

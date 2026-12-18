@@ -14,6 +14,7 @@ pub(crate) enum KeyAction {
     // Global
     Save,
     CloseTab,
+    ReopenClosedFile,
     Quit,
     ToggleFiles,
     CommandPalette,
@@ -82,6 +83,7 @@ impl KeyAction {
             self,
             KeyAction::Save
                 | KeyAction::CloseTab
+                | KeyAction::ReopenClosedFile
                 | KeyAction::Quit
                 | KeyAction::ToggleFiles
                 | KeyAction::CommandPalette
@@ -130,6 +132,7 @@ impl KeyAction {
         match self {
             KeyAction::Save => "Save",
             KeyAction::CloseTab => "Close Tab",
+            KeyAction::ReopenClosedFile => "Reopen Last Closed File",
             KeyAction::Quit => "Quit",
             KeyAction::ToggleFiles => "Toggle Files",
             KeyAction::CommandPalette => "Command Palette",
@@ -195,6 +198,7 @@ impl KeyAction {
         &[
             KeyAction::Save,
             KeyAction::CloseTab,
+            KeyAction::ReopenClosedFile,
             KeyAction::Quit,
             KeyAction::ToggleFiles,
             KeyAction::CommandPalette,
@@ -632,6 +636,9 @@ impl KeyBindings {
         // Global
         bind(KeyAction::Save, "ctrl+s");
         bind(KeyAction::CloseTab, "ctrl+w");
+        bind(KeyAction::ReopenClosedFile, "ctrl+shift+w");
+        // Legacy terminals send ctrl+shift+w as ctrl+w (Close Tab).
+        bind(KeyAction::ReopenClosedFile, "alt+t");
         bind(KeyAction::Quit, "ctrl+q");
         bind(KeyAction::ToggleFiles, "ctrl+b");
         bind(KeyAction::CommandPalette, "ctrl+p");

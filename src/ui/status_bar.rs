@@ -12,12 +12,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use super::helpers::clip_spans_by_columns;
 use crate::app::App;
 use crate::keybinds::{KeyAction, KeyBindings};
 use crate::notebook::{CellKind, buffer_cell_text, cell_rows, parse_marker};
 use crate::tab::Tab;
 use crate::theme::Theme;
-use crate::types::Focus;
+use crate::types::{Focus, PromptMode, SAVE_AS_PREFIX};
 use crate::util::relative_path;
 
 /// How long a status message stays in the bar before breadcrumbs return.
@@ -34,14 +35,91 @@ fn message_live(app: &App, now: Instant, ttl: Duration) -> bool {
             .is_some_and(|set_at| now.saturating_duration_since(set_at) < ttl)
 }
 
-/// Rows the status bar takes at `now`: 1, or in slim mode 0 unless a status
-/// message is younger than `SLIM_MESSAGE_TTL`. The event loop redraws at
+/// Rows the status bar takes at `now`: 1 while entering a filename, otherwise
+/// in slim mode 0 unless a message is younger than `SLIM_MESSAGE_TTL`.
+/// The event loop redraws at
 /// least every 100 ms, so the row goes back to the editor without a timer.
 pub(crate) fn status_bar_rows(app: &App, now: Instant) -> u16 {
-    u16::from(!app.slim_mode || message_live(app, now, SLIM_MESSAGE_TTL))
+    let naming = app
+        .prompt
+        .as_ref()
+        .is_some_and(|p| matches!(p.mode, PromptMode::SaveUntitled { .. }));
+    u16::from(naming || !app.slim_mode || message_live(app, now, SLIM_MESSAGE_TTL))
 }
 
-pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
+pub(crate) fn render_status_bar(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+    let naming = app
+        .prompt
+        .as_ref()
+        .is_some_and(|p| matches!(p.mode, PromptMode::SaveUntitled { .. }));
+    if !naming {
+        render_status_contents(app, frame, area);
+        return;
+    }
+    let width = area.width.min((area.width / 2).clamp(24, 48));
+    let field = Rect::new(area.x, area.y, width, area.height);
+    let remainder = Rect::new(
+        field.right(),
+        area.y,
+        area.width.saturating_sub(width),
+        area.height,
+    );
+    if message_live(app, Instant::now(), STATUS_MESSAGE_TTL) {
+        // A save error or hint about the typed name must stay readable: give
+        // it the whole row beside the field instead of the side segments.
+        let theme = app.active_theme();
+        let text = fit_center(&app.status, usize::from(remainder.width.saturating_sub(1)));
+        frame.render_widget(
+            Paragraph::new(format!(" {text}"))
+                .style(Style::default().fg(theme.accent_secondary).bg(theme.bg_alt)),
+            remainder,
+        );
+    } else if !app.slim_mode || message_live(app, Instant::now(), SLIM_MESSAGE_TTL) {
+        render_status_contents(app, frame, remainder);
+    } else {
+        frame.render_widget(
+            Paragraph::new("").style(Style::default().bg(app.active_theme().bg)),
+            remainder,
+        );
+    }
+    app.prompt_rect = field;
+    let theme = app.active_theme();
+    let prompt = app.prompt.as_ref().expect("filename prompt");
+    let input_width = width.saturating_sub(SAVE_AS_PREFIX.len() as u16 + 1);
+    let scroll = prompt.input_scroll(input_width);
+    let cursor_col = prompt
+        .value
+        .get(..prompt.cursor)
+        .unwrap_or(&prompt.value)
+        .width();
+    let mut spans = vec![Span::styled(
+        SAVE_AS_PREFIX,
+        Style::default().fg(theme.accent),
+    )];
+    let text = clip_spans_by_columns(
+        vec![Span::raw(prompt.value.clone())],
+        scroll,
+        usize::from(input_width),
+    );
+    let used: usize = text.iter().map(|s| s.content.width()).sum();
+    spans.extend(text);
+    spans.push(Span::raw(
+        " ".repeat(usize::from(input_width).saturating_sub(used)),
+    ));
+    spans.push(Span::styled("]", Style::default().fg(theme.accent)));
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::default().fg(theme.fg).bg(theme.selection)),
+        field,
+    );
+    if input_width > 0 && field.height > 0 {
+        let x = field.x
+            + SAVE_AS_PREFIX.len() as u16
+            + (cursor_col.saturating_sub(scroll) as u16).min(input_width - 1);
+        frame.set_cursor_position((x, field.y));
+    }
+}
+
+fn render_status_contents(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let theme = app.active_theme();
     let inner_w = area.width as usize;
 
@@ -152,6 +230,17 @@ fn center_content(app: &App, theme: &Theme) -> (String, Style) {
         return (
             app.status.clone(),
             Style::default().fg(theme.accent_secondary),
+        );
+    }
+    if app.active_tab().is_some_and(|tab| tab.untitled) {
+        return (
+            (if app.is_dirty() {
+                "Untitled ●"
+            } else {
+                "Untitled"
+            })
+            .to_string(),
+            Style::default().fg(theme.fg),
         );
     }
     if let Some(path) = app.open_path() {

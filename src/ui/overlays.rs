@@ -391,6 +391,10 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
             &[
                 (&kb.display_for(KeyAction::Save), "save"),
                 (&kb.display_for(KeyAction::CloseTab), "close tab"),
+                (
+                    &kb.display_for(KeyAction::ReopenClosedFile),
+                    "reopen closed file",
+                ),
                 (&kb.display_for(KeyAction::NewFile), "new file"),
                 (&kb.display_for(KeyAction::Quit), "quit"),
             ],
@@ -747,7 +751,7 @@ pub(crate) fn render_prompt(app: &mut App, frame: &mut Frame<'_>) {
     let area = centered_rect(60, 20, frame.area());
     app.prompt_rect = area;
     clear_with_shadow(frame, area, &theme);
-    let input = Paragraph::new(value).block(
+    let input = Paragraph::new(value.as_str()).block(
         themed_block(&theme)
             .title(title.as_str())
             .border_style(Style::default().fg(theme.accent))
@@ -755,7 +759,11 @@ pub(crate) fn render_prompt(app: &mut App, frame: &mut Frame<'_>) {
     );
     frame.render_widget(input, area);
     // Show a visible cursor at the current position in the input text
-    let cursor_x = area.x + 1 + cursor_pos as u16;
+    let cursor_col = value.get(..cursor_pos).unwrap_or(&value).width();
+    let cursor_x = area
+        .x
+        .saturating_add(1)
+        .saturating_add(to_u16_saturating(cursor_col));
     let cursor_y = area.y + 1;
     if cursor_x < area.right() {
         frame.set_cursor_position((cursor_x, cursor_y));

@@ -480,6 +480,7 @@ mod lsp_and_struct_tests {
     #[test]
     fn test_tab_struct_construction() {
         let tab = Tab {
+            untitled: false,
             path: PathBuf::from("/test/file.rs"),
             is_preview: false,
             editor: TextArea::default(),
@@ -516,6 +517,7 @@ mod lsp_and_struct_tests {
         let mut editor = TextArea::default();
         editor.insert_str("fn main() {}");
         let tab = Tab {
+            untitled: false,
             path: PathBuf::from("/src/main.rs"),
             is_preview: true,
             editor,

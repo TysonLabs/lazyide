@@ -62,6 +62,7 @@ impl App {
             focus: Focus::Tree,
             tabs: Vec::new(),
             active_tab: 0,
+            closed_files: Vec::new(),
             last_tree_click: None,
             status: String::new(),
             status_set_at: None,
@@ -276,7 +277,7 @@ impl App {
                             "Open file was removed externally (unsaved buffer preserved)",
                         );
                     } else {
-                        self.close_file();
+                        self.close_tab_without_history(self.active_tab);
                         self.set_status("Open file was removed externally");
                     }
                 } else if !self.is_dirty() {
@@ -296,6 +297,7 @@ impl App {
                 let root = self.root.clone();
                 let tab_paths: Vec<(PathBuf, usize, bool)> = self
                     .all_tabs()
+                    .filter(|tab| !tab.untitled)
                     .map(|tab| {
                         let lines = tab.editor.lines().len();
                         (tab.path.clone(), lines, tab.is_notebook())
@@ -346,7 +348,11 @@ impl App {
         let bytes = fs::read(&path)?;
         let disk_text = String::from_utf8_lossy(&bytes).to_string();
         let current_text = self.tabs[self.active_tab].editor.lines().join("\n");
-        if disk_text == current_text {
+        if disk_text == current_text
+            || self.tabs[self.active_tab].open_disk_snapshot.as_deref() == Some(disk_text.as_str())
+        {
+            // Our save may add a final newline on disk. Don't reload the
+            // just-saved editor and discard its cursor/undo history.
             return Ok(());
         }
         let lines = text_to_lines(&disk_text);
@@ -380,7 +386,7 @@ impl App {
     }
 
     pub(crate) fn open_path(&self) -> Option<&PathBuf> {
-        self.active_tab().map(|t| &t.path)
+        self.active_tab().filter(|t| !t.untitled).map(|t| &t.path)
     }
 
     /// Syntax language of the active tab (Plain with no tab open).
@@ -539,6 +545,7 @@ impl App {
             CommandAction::FindInFile,
             CommandAction::FindInProject,
             CommandAction::SaveFile,
+            CommandAction::ReopenClosedFile,
             CommandAction::RefreshTree,
             CommandAction::ToggleFiles,
             CommandAction::GotoDefinition,
@@ -628,6 +635,7 @@ impl App {
             CommandAction::SaveFile => {
                 self.save_file()?;
             }
+            CommandAction::ReopenClosedFile => self.reopen_last_closed_file()?,
             CommandAction::RefreshTree => {
                 self.rebuild_tree()?;
                 self.set_status("Tree refreshed");
@@ -707,7 +715,7 @@ impl App {
             return Ok(());
         }
         for tab in self.all_tabs() {
-            if !tab.dirty || tab.keep_autosave {
+            if tab.untitled || !tab.dirty || tab.keep_autosave {
                 continue;
             }
             let autosave = autosave_path_for(&tab.path);
@@ -728,7 +736,7 @@ impl App {
     }
 
     pub(crate) fn check_recovery_for_open_file(&mut self) {
-        let Some(tab) = self.active_tab() else {
+        let Some(tab) = self.active_tab().filter(|tab| !tab.untitled) else {
             return;
         };
         let path = tab.path.clone();
@@ -761,7 +769,10 @@ impl App {
     }
 
     pub(crate) fn clear_autosave_for_open_file(&mut self) {
-        if let Some(tab) = self.active_tab().filter(|t| !t.keep_autosave) {
+        if let Some(tab) = self
+            .active_tab()
+            .filter(|t| !t.untitled && !t.keep_autosave)
+        {
             let _ = fs::remove_file(autosave_path_for(&tab.path));
             let _ = fs::remove_file(nbtokens_path_for(&tab.path));
         }
@@ -771,7 +782,7 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return Ok(());
         };
-        if !tab.dirty || !tab.path.exists() || tab.conflict_prompt_open {
+        if tab.untitled || !tab.dirty || !tab.path.exists() || tab.conflict_prompt_open {
             return Ok(());
         }
         let path = tab.path.clone();

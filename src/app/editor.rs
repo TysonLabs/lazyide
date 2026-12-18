@@ -1,7 +1,7 @@
 use super::App;
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,10 +15,12 @@ use crate::keybinds::{KeyAction, KeyScope};
 use crate::notebook;
 use crate::persistence::{autosave_path_for, nbtokens_path_for};
 use crate::tab::{Tab, tab_syntax_lang};
-use crate::types::{EditorContextAction, Focus, PendingAction, SaveOutcome};
+use crate::types::{
+    EditorContextAction, Focus, PendingAction, PromptMode, PromptState, SaveOutcome,
+};
 use crate::util::{
     compute_git_line_status, compute_tab_fold_ranges, editor_context_actions, inside,
-    leading_indent_bytes, relative_path, text_to_lines, to_u16_saturating,
+    leading_indent_bytes, normalize_lexically, relative_path, text_to_lines, to_u16_saturating,
 };
 
 impl App {
@@ -272,6 +274,12 @@ impl App {
         if text.is_empty() {
             return;
         }
+        if let Some(prompt) = self.prompt.as_mut() {
+            let text = text.replace(['\r', '\n'], "");
+            prompt.value.insert_str(prompt.cursor, &text);
+            prompt.cursor += text.len();
+            return;
+        }
         if self.active_tab_mut().is_none() {
             return;
         }
@@ -305,6 +313,79 @@ impl App {
         } else {
             self.set_status("Clipboard empty");
         }
+    }
+
+    pub(crate) fn open_untitled_buffer(&mut self) {
+        let mut tab = Tab {
+            untitled: true,
+            visible_rows_map: vec![0],
+            visible_row_starts: vec![0],
+            visible_row_ends: vec![0],
+            ..Tab::default()
+        };
+        tab.editor
+            .set_cursor_line_style(Style::default().bg(self.active_theme().bg_alt));
+        tab.editor
+            .set_selection_style(Style::default().bg(self.active_theme().selection));
+        self.tabs.push(tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.focus = Focus::Editor;
+        self.completion.reset();
+    }
+
+    pub(crate) fn save_untitled_as(&mut self, name: String, then_close: bool) -> io::Result<()> {
+        let tab = self
+            .active_tab()
+            .filter(|tab| tab.untitled)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "No untitled buffer to save")
+            })?;
+        if name.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Name cannot be empty",
+            ));
+        }
+        let mut content = tab.editor.lines().join("\n");
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+        let path = self.root.join(name);
+        if self.all_tabs().any(|tab| {
+            !tab.untitled && normalize_lexically(&tab.path) == normalize_lexically(&path)
+        }) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "File is already open in another tab",
+            ));
+        }
+        // Never silently overwrite an existing file on a buffer's first save.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|err| {
+                io::Error::new(err.kind(), format!("Cannot save {}: {err}", path.display()))
+            })?;
+        if let Err(err) = file.write_all(content.as_bytes()) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(err);
+        }
+        let tab = self.active_tab_mut().expect("untitled tab remains active");
+        tab.path = path.clone();
+        tab.untitled = false;
+        tab.dirty = false;
+        tab.open_disk_snapshot = Some(content);
+        tab.git_line_status = vec![crate::tab::GitLineStatus::None; tab.editor.lines().len()];
+        self.prompt = None;
+        self.recompute_folds();
+        self.ensure_lsp_for_path(&path);
+        self.after_save(&path);
+        if then_close {
+            self.close_file();
+        }
+        Ok(())
     }
 
     pub(crate) fn open_file(&mut self, path: PathBuf) -> io::Result<()> {
@@ -385,6 +466,7 @@ impl App {
             compute_git_line_status(&self.root, &path, ta.lines().len(), notebook.is_some());
 
         let tab = Tab {
+            untitled: false,
             path: path.clone(),
             is_preview: as_preview,
             editor: ta,
@@ -415,7 +497,7 @@ impl App {
         // If opening as preview, replace existing preview tab
         if as_preview {
             if let Some(idx) = self.tabs.iter().position(|t| t.is_preview) {
-                self.close_tab_at(idx);
+                self.close_tab_without_history(idx);
                 // Insert new tab at the same position
                 self.tabs.insert(idx, tab);
                 self.active_tab = idx;
@@ -449,6 +531,15 @@ impl App {
             self.set_status("No file open");
             return Ok(SaveOutcome::Failed);
         };
+        if tab.untitled {
+            self.prompt = Some(PromptState {
+                title: "Save as".to_string(),
+                value: String::new(),
+                cursor: 0,
+                mode: PromptMode::SaveUntitled { then_close: false },
+            });
+            return Ok(SaveOutcome::Deferred);
+        }
         let path = tab.path.clone();
         if tab.is_notebook() {
             let outcome = self.save_notebook()?;
@@ -461,6 +552,30 @@ impl App {
         // Ensure file ends with a trailing newline (POSIX convention)
         if !content.ends_with('\n') {
             content.push('\n');
+        }
+        // The watcher covers only the root, and it is debounced, so an
+        // external edit may not be reconciled yet (always the case for a file
+        // outside the root). Re-check the disk so a save never silently
+        // overwrites it. A version kept via the conflict prompt is already
+        // recorded in open_disk_snapshot and is overwritten as intended.
+        if let Ok(bytes) = fs::read(&path) {
+            let disk = String::from_utf8_lossy(&bytes).into_owned();
+            let known = tab
+                .open_disk_snapshot
+                .as_deref()
+                .is_none_or(|snapshot| snapshot == disk);
+            if !known && disk != content {
+                if tab.dirty {
+                    tab.conflict_prompt_open = true;
+                    tab.conflict_disk_text = Some(disk);
+                    self.set_status("File changed on disk; resolve the conflict before saving");
+                } else {
+                    // Nothing of ours to write: show the disk version.
+                    self.reload_open_file_from_disk_if_pristine()?;
+                    self.set_status("File changed on disk; reloaded instead of saving");
+                }
+                return Ok(SaveOutcome::Failed);
+            }
         }
         fs::write(&path, &content)?;
         tab.dirty = false;
@@ -496,6 +611,13 @@ impl App {
                 if let PendingAction::NotebookReformat { then_close } = &mut self.pending {
                     *then_close = true;
                 }
+                if let Some(PromptState {
+                    mode: PromptMode::SaveUntitled { then_close },
+                    ..
+                }) = self.prompt.as_mut()
+                {
+                    *then_close = true;
+                }
             }
             SaveOutcome::Failed => {}
         }
@@ -509,7 +631,40 @@ impl App {
         self.close_tab_at(self.active_tab);
     }
 
+    pub(crate) fn reopen_last_closed_file(&mut self) -> io::Result<()> {
+        let Some(path) = self.closed_files.pop() else {
+            self.set_status("No recently closed files");
+            return Ok(());
+        };
+        let focused_first = self.focused_pane_first;
+        self.open_file(path)?;
+        // Normal open focuses an existing tab in the other pane. Bring that
+        // tab back here instead of duplicating it or replacing another buffer.
+        if self.focused_pane_first != focused_first {
+            self.move_tab_to_other_pane();
+        }
+        Ok(())
+    }
+
     pub(crate) fn close_tab_at(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        if tab.untitled {
+            self.close_tab_without_history(idx);
+            return;
+        }
+        let path = tab.path.clone();
+        self.closed_files.retain(|closed| closed != &path);
+        self.closed_files.push(path);
+        if self.closed_files.len() > 20 {
+            self.closed_files.remove(0);
+        }
+        self.close_tab_without_history(idx);
+    }
+
+    /// Internal replacement/deletion is not a user closing an editor tab.
+    pub(crate) fn close_tab_without_history(&mut self, idx: usize) {
         if idx >= self.tabs.len() {
             return;
         }
@@ -524,14 +679,18 @@ impl App {
             );
         }
         // Clear autosave (unless it is a kept other-view autosave)
-        if !self.tabs[idx].keep_autosave {
+        if !self.tabs[idx].untitled && !self.tabs[idx].keep_autosave {
             let _ = fs::remove_file(autosave_path_for(&self.tabs[idx].path));
             let _ = fs::remove_file(nbtokens_path_for(&self.tabs[idx].path));
         }
         self.tabs.remove(idx);
         if self.tabs.is_empty() {
             self.active_tab = 0;
-            self.focus = Focus::Tree;
+            self.focus = if self.files_view_open {
+                Focus::Tree
+            } else {
+                Focus::Editor
+            };
             self.completion.reset();
             self.set_status("Closed file");
         } else {
@@ -1382,6 +1541,68 @@ mod tests {
         assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
         assert_eq!(fs::read_to_string(&file).expect("read"), "new old\n");
         assert!(!app.tabs[app.active_tab].dirty);
+    }
+
+    /// A file outside the root gets no watcher events, so only the save-time
+    /// disk check stands between an external edit and a silent overwrite.
+    #[test]
+    fn save_refuses_to_overwrite_external_change_outside_root() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        let tab = &mut app.tabs[app.active_tab];
+        tab.editor.insert_str("mine ");
+        tab.dirty = true;
+        fs::write(&file, "agent\n").expect("external write");
+
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Failed);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "agent\n");
+        let tab = &app.tabs[app.active_tab];
+        assert!(tab.conflict_prompt_open);
+        assert_eq!(tab.conflict_disk_text.as_deref(), Some("agent\n"));
+        assert!(tab.dirty);
+
+        // "Keep mine" acknowledges the disk version; the next save writes.
+        app.handle_key(key(KeyCode::Char('k'))).expect("keep");
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "mine old\n");
+    }
+
+    #[test]
+    fn save_of_clean_buffer_reloads_external_change_instead_of_reverting_it() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        fs::write(&file, "agent\n").expect("external write");
+
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Failed);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "agent\n");
+        assert_eq!(app.tabs[app.active_tab].editor.lines()[0], "agent");
+    }
+
+    #[test]
+    fn clean_save_acknowledges_external_removal_of_trailing_newline() {
+        let root = tempdir().expect("root");
+        let other = tempdir().expect("other");
+        let file = other.path().join("todo.md");
+        fs::write(&file, "old\n").expect("write");
+        let mut app = new_app(root.path());
+        app.open_file(file.clone()).expect("open");
+        fs::write(&file, "old").expect("external write");
+
+        assert_eq!(app.save_file().expect("reload"), SaveOutcome::Failed);
+        assert_eq!(
+            app.tabs[app.active_tab].open_disk_snapshot.as_deref(),
+            Some("old")
+        );
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
+        assert_eq!(fs::read_to_string(&file).expect("read"), "old\n");
     }
 
     #[test]
