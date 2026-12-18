@@ -621,7 +621,7 @@ impl App {
             return;
         };
         let (cursor_row, cursor_col) = tab.editor.cursor();
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             if let Some(tab) = self.active_tab_mut() {
                 tab.editor_scroll_row = 0;
@@ -657,10 +657,19 @@ impl App {
         let content_width = self
             .editor_inner_rect()
             .width
-            .saturating_sub(Self::EDITOR_GUTTER_WIDTH) as usize;
+            .saturating_sub(self.gutter_width()) as usize;
         if content_width == 0 {
             return;
         }
+        // On a folded header the fold marker takes the right-hand columns, so
+        // keep the cursor to the left of it.
+        let content_width = if tab.folded_starts.contains(&cursor_row) {
+            content_width
+                .saturating_sub(crate::ui::FOLD_MARKER_WIDTH)
+                .max(1)
+        } else {
+            content_width
+        };
         // Compute cursor's display-width offset from start of line
         let line = tab
             .editor
@@ -690,7 +699,7 @@ impl App {
     /// viewport. This prevents `sync_editor_scroll_guess` from snapping
     /// the viewport back to the old cursor position on the next action.
     pub(crate) fn clamp_cursor_to_viewport(&mut self) {
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -735,7 +744,7 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -776,7 +785,10 @@ impl App {
         self.sync_editor_scroll_guess();
     }
 
-    pub(crate) fn move_cursor_visual(&mut self, down: bool) {
+    /// Move the cursor one displayed row up or down. Displayed rows come from
+    /// `visible_rows_map`, so lines hidden inside a fold are skipped. `select`
+    /// extends the selection (Shift); otherwise any selection is dropped.
+    pub(crate) fn move_cursor_visual(&mut self, down: bool, select: bool) {
         let Some(tab) = self.active_tab() else {
             return;
         };
@@ -790,6 +802,8 @@ impl App {
         } else {
             cursor_vis.saturating_sub(1)
         };
+        let cursor_start = tab.visible_row_starts.get(cursor_vis).copied().unwrap_or(0);
+        let visual_col = cursor_col.saturating_sub(cursor_start);
         let target_row = tab
             .visible_rows_map
             .get(target_vis)
@@ -806,14 +820,62 @@ impl App {
             .lines()
             .get(target_row)
             .map_or(0, |l| l.chars().count());
-        let target_col = cursor_col.max(target_start).min(target_end).min(line_len);
+        // The end column of a wrapped row that is not the line's last row is
+        // the first column of the next row, so stop one column before it.
+        // Without this, Up never leaves a wrapped row.
+        let last_col = if target_end < line_len {
+            target_end.saturating_sub(1).max(target_start)
+        } else {
+            target_end
+        };
+        let target_col = target_start
+            .saturating_add(visual_col)
+            .min(last_col)
+            .min(line_len);
         if let Some(tab) = self.active_tab_mut() {
+            if !select {
+                tab.editor.cancel_selection();
+            } else if !tab.editor.is_selecting() {
+                tab.editor.start_selection();
+            }
             tab.editor.move_cursor(ratatui_textarea::CursorMove::Jump(
                 to_u16_saturating(target_row),
                 to_u16_saturating(target_col),
             ));
         }
         self.sync_editor_scroll_guess();
+    }
+
+    /// After a text-area cursor move (Left, Right, word moves) from `before`:
+    /// if the cursor is now on a line hidden inside a fold, carry on in the
+    /// same direction to the next displayed line. With no displayed line that
+    /// way, go back to `before`.
+    pub(crate) fn move_cursor_out_of_fold(&mut self, before: (usize, usize)) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let (row, col) = tab.editor.cursor();
+        if (row, col) == before
+            || tab.folded_starts.is_empty()
+            || tab.visible_rows_map.binary_search(&row).is_ok()
+        {
+            return;
+        }
+        let shown = &tab.visible_rows_map;
+        let target = if (row, col) > before {
+            shown.iter().find(|r| **r > row).map(|r| (*r, 0))
+        } else {
+            let line_len = |r: usize| tab.editor.lines().get(r).map_or(0, |l| l.chars().count());
+            shown
+                .iter()
+                .rfind(|r| **r < row)
+                .map(|r| (*r, line_len(*r)))
+        };
+        let (row, col) = target.unwrap_or(before);
+        tab.editor.move_cursor(ratatui_textarea::CursorMove::Jump(
+            to_u16_saturating(row),
+            to_u16_saturating(col),
+        ));
     }
 
     pub(crate) fn page_down(&mut self) {
@@ -852,7 +914,7 @@ impl App {
             .get(visible_idx)
             .copied()
             .unwrap_or(seg_start);
-        let text_x = inner_x.saturating_sub(Self::EDITOR_GUTTER_WIDTH as usize);
+        let text_x = inner_x.saturating_sub(self.gutter_width() as usize);
         let max_col = lines[row].chars().count();
         // text_x is in screen columns; map to char index within the segment
         // by walking chars and accumulating display width.
@@ -952,7 +1014,7 @@ impl App {
 
     pub(crate) fn gutter_row_from_mouse(&self, y: u16) -> Option<usize> {
         let tab = self.active_tab()?;
-        let inner_y = y.saturating_sub(self.editor_rect.y.saturating_add(1)) as usize;
+        let inner_y = y.saturating_sub(self.editor_inner_rect().y) as usize;
         let visible_idx = tab.editor_scroll_row + inner_y;
         tab.visible_rows_map.get(visible_idx).copied()
     }

@@ -75,7 +75,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 ### Editor
 - **LSP integration** — rust-analyzer completions with inline ghost text, diagnostics, go-to-definition
 - **Syntax highlighting** — Rust, Python, JS/TS, Go, PHP, CSS/SCSS, HTML/XML, Shell, JSON/TOML/YAML, Markdown
-- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML)
+- **Code folding** — brace-based (Rust, JS, Go), indentation-based (Python), tag-based (HTML/XML). A folded brace block shows `{ ... }` on its header line (other folds show `...`), also with a long header, word wrap, or sideways scroll. The arrow keys (also with `Shift`) skip the hidden lines
 - **Bracket pair colorization** — `{}` `()` `[]` colored by nesting depth
 - **Find & replace** — regex search in file, ripgrep-powered project search. Jupyter notebooks (`.ipynb`, any letter case) are searched by their cell text, so a hit jumps to the matching line of the cell view; outputs and metadata are not searched. A notebook that cannot be shown as cells is searched as raw JSON. At most 500 notebooks are searched per query; the status bar says how many were skipped. If ripgrep reports an error (for example an invalid regex), the status bar shows it
 - **Word wrap** — toggle with `Alt+Z`, with full cursor/selection/mouse support
@@ -97,11 +97,14 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 ### Interface
 - **33 themes** — dark and light, with live preview browser. Theme credits: Adwaita Dark is a port of the [Helix editor theme](https://github.com/helix-editor/helix/blob/master/runtime/themes/adwaita-dark.toml) by Mofiqul Islam (Helix is licensed MPL-2.0), built on the GNOME Adwaita palette; first ported to lazyide by @dxhize
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
+- **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
+- **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
-- **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted; click or drag to scroll, `Alt+I` to toggle
-- **Status bar** — focus mode, git branch with +/- counts, file breadcrumbs, cursor position, diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
-- **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
+- **Resizable gutter** — drag the line between the line numbers and the code to make the gutter wider or narrower (4 to 20 columns). A `↔` handle shows on that line under the pointer. A narrow gutter shows only the line numbers and hides the fold, diagnostic and git markers; folding by key still works. The gutter never cuts off a line number. The width is saved between sessions and applies to both panes of a split
+- **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted and `...` on rows with a folded block; click or drag to scroll, `Alt+I` to toggle
+- **Status bar** — one row: focus mode, git branch with +/- counts, file breadcrumbs, cursor position, file format (`Rust`, `Markdown`, `JSON`, `TOML`, `TypeScript`, …), diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
+- **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. The header shows the project folder name (shortened with `…` when the pane is narrow) and the `[+]` `[-]` buttons that expand or collapse all folders. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
 - **Command palette** — `Ctrl+P` for quick access to all actions
 - **Scrolling pickers** — the command palette, theme picker, Quick Open and search results keep the selected row in view on any terminal height. A scrollbar on the right border shows when a list is longer than its window, and a click selects the row under the pointer
 - **Scrolling help** — on a short terminal the help overlay (`F4`) scrolls with `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End` or the mouse wheel
@@ -183,6 +186,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 | `Alt+M` | Move tab to other pane |
 | `Alt+X` | Close pane |
 | `Alt+I` | Toggle minimap |
+| `F8` | Toggle slim mode (hide the status bar and the project name) |
 | `Ctrl+N` | New file |
 | `Ctrl+R` | Refresh tree |
 | `Alt+Z` | Toggle word wrap |
@@ -237,6 +241,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 - Click + drag in editor to select text
 - Right-click editor for edit menu
 - Click gutter fold icons to toggle folds
+- Drag the gutter line (between line numbers and code) to resize the gutter
 - Shift+scroll to pan horizontally
 
 </details>

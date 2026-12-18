@@ -60,6 +60,7 @@ Core model remains the same:
 ## File Tree
 
 - The root directory is implicit — its children appear directly at the top level of the Files pane
+- The tree header shows the project folder name, shortened so it never covers the buttons
 - **[+]/[-] buttons** in the tree header bar (right-aligned) expand/collapse all folders via mouse click
 - **Keyboard shortcuts** (when tree is focused):
   - `Up/Down/K/J` — navigate
@@ -74,10 +75,18 @@ Core model remains the same:
 ## Editor Features
 
 - **Gutter line selection** — click the gutter to select a line, drag to select multiple lines
+- **Resizable gutter** — drag the gutter line (`│`) to resize; `editor_gutter_width` in `state.json`. Never use a fixed gutter width: `App::gutter_layout()` gives (width, line-number width, markers shown) for the focused pane's file, and a narrow gutter has no fold marker cells
 - **Cut line** — Ctrl+K cuts the entire current line
 - **Auto-pair insertion** — automatically pairs `()`, `[]`, `{}`, `""`, `''`
 - **Bracketed paste** — multi-line paste without auto-pair doubling
 - **Inline ghost completion** — LSP ghost text shown inline, Tab to accept
+
+## Layout
+
+- Compact by default: no top banner, no border or padding around the code, a one-row status bar. Each pane is a tab row plus code.
+- The status bar shows the file format after `Ln/Col` (`Tab::file_format`).
+- **Slim mode** (`F8`, palette "Toggle Slim Mode", `slim_mode` in `state.json`) hides the status bar and the project name; the code gets the freed row.
+- Tests must not call handlers that write `state.json` (`App::persist_state`): set the field, or use `App::persisted_state` / `App::apply_persisted_state`.
 
 ## Themes
 
@@ -87,7 +96,9 @@ Core model remains the same:
 
 ```
 INLINE_GHOST_MIN_PREFIX: 3      // Min chars before showing inline completion
-EDITOR_GUTTER_WIDTH: 10         // Line number + fold marker gutter width
+DEFAULT_GUTTER_WIDTH: 11        // Line numbers + markers + separator, until the user drags it
+MIN_GUTTER_WIDTH: 4              // Drag limits; gutter_layout() also fits the digits
+MAX_GUTTER_WIDTH: 20
 MIN_FILES_PANE_WIDTH: 18
 MIN_EDITOR_PANE_WIDTH: 28
 FS_REFRESH_DEBOUNCE_MS: 120

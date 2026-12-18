@@ -35,9 +35,9 @@ use crate::util::{
 
 impl App {
     pub(crate) const INLINE_GHOST_MIN_PREFIX: usize = 3;
-    pub(crate) const EDITOR_GUTTER_WIDTH: u16 = 11;
-    /// Horizontal padding inside the editor border, each side.
-    pub(crate) const EDITOR_PAD_X: u16 = 1;
+    pub(crate) const DEFAULT_GUTTER_WIDTH: u16 = 11;
+    pub(crate) const MIN_GUTTER_WIDTH: u16 = 4;
+    pub(crate) const MAX_GUTTER_WIDTH: u16 = 20;
     pub(crate) const MIN_FILES_PANE_WIDTH: u16 = 18;
     pub(crate) const MIN_EDITOR_PANE_WIDTH: u16 = 28;
     pub(crate) const FS_REFRESH_DEBOUNCE_MS: u64 = 120;
@@ -102,6 +102,7 @@ impl App {
             editor_column_rect: Rect::default(),
             minimap_enabled: true,
             minimap_dragging: false,
+            slim_mode: false,
             context_menu: ContextMenuState {
                 open: false,
                 index: 0,
@@ -119,6 +120,9 @@ impl App {
             editor_dragging: false,
             editor_drag_anchor: None,
             gutter_drag_anchor: None,
+            editor_gutter_width: Self::DEFAULT_GUTTER_WIDTH,
+            gutter_resizing: None,
+            mouse_pos: None,
             search_results: SearchResultsState {
                 open: false,
                 query: String::new(),
@@ -409,17 +413,26 @@ impl App {
     }
 
     pub(crate) fn restore_persisted_state(&mut self) {
-        let Some(saved) = load_persisted_state() else {
-            return;
-        };
+        if let Some(saved) = load_persisted_state() {
+            self.apply_persisted_state(saved);
+        }
+    }
+
+    pub(crate) fn apply_persisted_state(&mut self, saved: PersistedState) {
         if let Some(word_wrap) = saved.word_wrap {
             self.word_wrap = word_wrap;
         }
         if let Some(minimap) = saved.minimap {
             self.minimap_enabled = minimap;
         }
+        if let Some(slim_mode) = saved.slim_mode {
+            self.slim_mode = slim_mode;
+        }
         if let Some(width) = saved.files_pane_width {
             self.files_pane_width = width.max(Self::MIN_FILES_PANE_WIDTH);
+        }
+        if let Some(width) = saved.editor_gutter_width {
+            self.editor_gutter_width = width;
         }
         if let Some(idx) = self
             .themes
@@ -432,14 +445,19 @@ impl App {
         }
     }
 
-    pub(crate) fn persist_state(&mut self) {
-        let state = PersistedState {
+    pub(crate) fn persisted_state(&self) -> PersistedState {
+        PersistedState {
             theme_name: self.active_theme().name.clone(),
             files_pane_width: Some(self.files_pane_width),
+            editor_gutter_width: Some(self.editor_gutter_width),
             word_wrap: Some(self.word_wrap),
             minimap: Some(self.minimap_enabled),
-        };
-        if save_persisted_state(&state).is_err() {
+            slim_mode: Some(self.slim_mode),
+        }
+    }
+
+    pub(crate) fn persist_state(&mut self) {
+        if save_persisted_state(&self.persisted_state()).is_err() {
             self.set_status("Failed to persist app state");
         }
     }
@@ -536,6 +554,7 @@ impl App {
             CommandAction::MoveTabToOtherPane,
             CommandAction::ClosePane,
             CommandAction::ToggleMinimap,
+            CommandAction::ToggleSlimMode,
             CommandAction::NotebookNextCell,
             CommandAction::NotebookPrevCell,
             CommandAction::NotebookInsertCellBelow,
@@ -646,6 +665,7 @@ impl App {
             CommandAction::MoveTabToOtherPane => self.move_tab_to_other_pane(),
             CommandAction::ClosePane => self.close_pane(),
             CommandAction::ToggleMinimap => self.toggle_minimap(),
+            CommandAction::ToggleSlimMode => self.toggle_slim_mode(),
             CommandAction::NotebookNextCell => self.notebook_next_cell(),
             CommandAction::NotebookPrevCell => self.notebook_prev_cell(),
             CommandAction::NotebookInsertCellBelow => self.notebook_insert_cell_below(),
@@ -855,8 +875,9 @@ impl App {
         }
     }
 
-    /// Content area of the editor: inside the border and horizontal padding,
-    /// minus the minimap column when it is shown.
+    /// Content area of the editor: everything right of the pane's first
+    /// column (the divider, or a blank margin), minus the minimap column
+    /// when it is shown. The editor has no border.
     pub(crate) fn editor_inner_rect(&self) -> Rect {
         let r = self.editor_rect;
         let minimap_cols = if self.minimap_shown() {
@@ -865,13 +886,42 @@ impl App {
             0
         };
         Rect::new(
-            r.x.saturating_add(1 + Self::EDITOR_PAD_X),
-            r.y.saturating_add(1),
-            r.width
-                .saturating_sub(2 + 2 * Self::EDITOR_PAD_X)
-                .saturating_sub(minimap_cols),
-            r.height.saturating_sub(2),
+            r.x.saturating_add(1),
+            r.y,
+            r.width.saturating_sub(1).saturating_sub(minimap_cols),
+            r.height,
         )
+    }
+
+    /// Gutter of the focused pane: (total width, line-number width, markers
+    /// shown). The total is the saved width, limited to half the pane and to
+    /// `MAX_GUTTER_WIDTH`, but never less than the file's largest line number
+    /// plus one padding cell and the 2-cell separator. The fold, diagnostic
+    /// and git markers (4 cells) are shown when they fit next to the digits.
+    pub(crate) fn gutter_layout(&self) -> (u16, u16, bool) {
+        let lines = self.active_tab().map_or(1, |t| t.editor.lines().len());
+        let digits = lines.max(1).ilog10() as u16 + 1;
+        let max = Self::MAX_GUTTER_WIDTH.min(self.editor_inner_rect().width / 2);
+        let width = self.editor_gutter_width.min(max).max(digits + 3);
+        let markers = width >= digits + 6;
+        (width, width - if markers { 6 } else { 2 }, markers)
+    }
+
+    pub(crate) fn gutter_width(&self) -> u16 {
+        self.gutter_layout().0
+    }
+
+    /// Move the gutter line to screen column `column` (a gutter drag).
+    pub(crate) fn drag_gutter_to(&mut self, column: u16) {
+        let desired = column.saturating_sub(self.editor_inner_rect().x) + 2;
+        self.editor_gutter_width = desired.clamp(Self::MIN_GUTTER_WIDTH, Self::MAX_GUTTER_WIDTH);
+    }
+
+    /// End a gutter drag. Returns true when the width changed and must be saved.
+    pub(crate) fn end_gutter_resize(&mut self) -> bool {
+        self.gutter_resizing
+            .take()
+            .is_some_and(|start| start != self.editor_gutter_width)
     }
 
     /// The minimap is drawn when enabled and the pane is wide enough.
@@ -879,21 +929,27 @@ impl App {
         self.minimap_enabled && self.editor_rect.width >= MINIMAP_MIN_PANE_WIDTH
     }
 
-    /// Screen rect of the minimap column inside the editor border.
+    /// Screen rect of the minimap column at the editor's right edge.
     pub(crate) fn minimap_rect(&self) -> Option<Rect> {
         if !self.minimap_shown() {
             return None;
         }
         let r = self.editor_rect;
-        let x = r
-            .right()
-            .saturating_sub(1 + Self::EDITOR_PAD_X + MINIMAP_WIDTH);
-        Some(Rect::new(
-            x,
-            r.y.saturating_add(1),
-            MINIMAP_WIDTH,
-            r.height.saturating_sub(2),
-        ))
+        let x = r.right().saturating_sub(MINIMAP_WIDTH);
+        Some(Rect::new(x, r.y, MINIMAP_WIDTH, r.height))
+    }
+
+    /// Slim mode hides the status bar and the project name; the editor gets
+    /// the status bar's row.
+    pub(crate) fn toggle_slim_mode(&mut self) {
+        self.slim_mode = !self.slim_mode;
+        self.persist_state();
+        // Shown only when the status bar is back: in slim mode it is hidden.
+        self.set_status(if self.slim_mode {
+            "Slim mode on"
+        } else {
+            "Slim mode off"
+        });
     }
 
     pub(crate) fn toggle_minimap(&mut self) {
@@ -934,7 +990,7 @@ impl App {
 
     fn editor_wrap_width_chars(&self) -> usize {
         let inner_width = self.editor_inner_rect().width;
-        let content_width = inner_width.saturating_sub(Self::EDITOR_GUTTER_WIDTH);
+        let content_width = inner_width.saturating_sub(self.gutter_width());
         if content_width == 0 {
             usize::MAX
         } else {
@@ -1295,7 +1351,7 @@ mod tests {
         app.open_file(file).expect("open");
         app.word_wrap = true;
         // Simulate a narrow editor (wrap_width ~ 10 chars)
-        app.editor_rect = Rect::new(0, 0, 22, 20); // 22 - 2 border - 2 padding - 11 gutter = 7 content columns
+        app.editor_rect = Rect::new(0, 0, 22, 20); // 21 inner columns - 11 gutter = 10 content columns
         app.rebuild_visible_rows();
         let tab = app.active_tab().expect("tab");
         // The long line should produce multiple segments (source row 0 appears more than once)

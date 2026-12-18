@@ -46,6 +46,7 @@ impl App {
         self.editor_dragging = false;
         self.editor_drag_anchor = None;
         self.gutter_drag_anchor = None;
+        self.gutter_resizing = None;
         self.minimap_dragging = false;
         self.focus = Focus::Editor;
         let name = self
@@ -198,11 +199,18 @@ impl App {
                     .direction(Direction::Vertical)
                     .constraints([Constraint::Percentage(ratio), Constraint::Min(3)])
                     .split(column);
-                // The upper pane's bottom border row is the drag handle; the
-                // lower pane's tab row directly below must stay clickable.
-                let handle_y = parts[0].bottom().saturating_sub(1);
-                let divider = Rect::new(parts[0].x, handle_y, parts[0].width, 1);
-                (parts[0], parts[1], divider)
+                // The upper slot's last row is the drag handle, a rule drawn
+                // between the panes; the lower pane's tab row directly below
+                // must stay clickable.
+                let upper = Rect::new(
+                    parts[0].x,
+                    parts[0].y,
+                    parts[0].width,
+                    parts[0].height.saturating_sub(1),
+                );
+                let divider =
+                    Rect::new(upper.x, upper.bottom(), upper.width, parts[0].height.min(1));
+                (upper, parts[1], divider)
             }
         }
     }
@@ -315,9 +323,9 @@ mod tests {
         app.split = Some(SplitDirection::Horizontal);
         app.split_ratio = 50;
         let (first, second, divider) = app.pane_layout(Rect::new(0, 0, 100, 40));
-        assert_eq!(first.height, 20);
+        assert_eq!(first.height, 19);
         assert_eq!(second.y, 20);
-        // Handle sits on the upper pane's bottom border, not the lower tab row.
+        // Handle is its own row under the upper pane, not the lower tab row.
         assert_eq!(divider, Rect::new(0, 19, 100, 1));
     }
 

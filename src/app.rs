@@ -173,6 +173,8 @@ pub(crate) struct App {
     pub(crate) editor_column_rect: Rect,
     pub(crate) minimap_enabled: bool,
     pub(crate) minimap_dragging: bool,
+    /// Slim mode: the status bar and the project name are hidden.
+    pub(crate) slim_mode: bool,
     pub(crate) context_menu: ContextMenuState,
     pub(crate) prompt: Option<PromptState>,
     pub(crate) prompt_rect: Rect,
@@ -184,6 +186,13 @@ pub(crate) struct App {
     pub(crate) editor_dragging: bool,
     pub(crate) editor_drag_anchor: Option<(usize, usize)>,
     pub(crate) gutter_drag_anchor: Option<usize>,
+    /// Preferred gutter width, saved in `state.json`. `gutter_layout` clamps
+    /// it for the pane and file being drawn.
+    pub(crate) editor_gutter_width: u16,
+    /// `Some(width at press)` while the gutter line is being dragged.
+    pub(crate) gutter_resizing: Option<u16>,
+    /// Last mouse position, for the resize handle on the gutter line.
+    pub(crate) mouse_pos: Option<(u16, u16)>,
     pub(crate) search_results: SearchResultsState,
     pub(crate) diff_view: DiffViewState,
     pub(crate) search_results_rect: Rect,

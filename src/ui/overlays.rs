@@ -416,6 +416,7 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
                 (&kb.display_for(KeyAction::ToggleFiles), "toggle files"),
                 (&kb.display_for(KeyAction::RefreshTree), "refresh tree"),
                 (&kb.display_for(KeyAction::ToggleWordWrap), "toggle wrap"),
+                (&kb.display_for(KeyAction::ToggleSlimMode), "slim mode"),
             ],
             key_s,
             desc_s,
@@ -629,7 +630,15 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
             muted,
         )),
         Line::from(Span::styled(
+            "Folded block shows { ... }  |  Arrow keys skip its hidden lines",
+            muted,
+        )),
+        Line::from(Span::styled(
             "[+]/[-] buttons in tree header: expand/collapse all folders",
+            muted,
+        )),
+        Line::from(Span::styled(
+            "Drag the gutter line to resize the line-number gutter",
             muted,
         )),
         Line::from(""),
