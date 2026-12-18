@@ -523,6 +523,7 @@ impl App {
             KeyAction::MoveTabToOtherPane => self.move_tab_to_other_pane(),
             KeyAction::ClosePane => self.close_pane(),
             KeyAction::ToggleMinimap => self.toggle_minimap(),
+            KeyAction::ToggleSlimMode => self.toggle_slim_mode(),
             KeyAction::GitNextChange => self.jump_to_change(true),
             KeyAction::GitPrevChange => self.jump_to_change(false),
             KeyAction::GoToLine => {
@@ -998,10 +999,8 @@ impl App {
 
     pub(crate) fn tree_index_from_mouse(&self, y: u16) -> Option<usize> {
         let start = self.tree_rect.y.saturating_add(1);
-        let end = self
-            .tree_rect
-            .y
-            .saturating_add(self.tree_rect.height.saturating_sub(1));
+        // Rows fill the pane below the header: the tree has no bottom border.
+        let end = self.tree_rect.bottom();
         if y < start || y >= end {
             return None;
         }

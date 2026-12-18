@@ -17,6 +17,8 @@ pub(crate) struct PersistedState {
     pub(crate) word_wrap: Option<bool>,
     #[serde(default)]
     pub(crate) minimap: Option<bool>,
+    #[serde(default)]
+    pub(crate) slim_mode: Option<bool>,
 }
 
 pub(crate) fn autosave_path_for(path: &Path) -> PathBuf {

@@ -36,8 +36,6 @@ use crate::util::{
 impl App {
     pub(crate) const INLINE_GHOST_MIN_PREFIX: usize = 3;
     pub(crate) const EDITOR_GUTTER_WIDTH: u16 = 11;
-    /// Horizontal padding inside the editor border, each side.
-    pub(crate) const EDITOR_PAD_X: u16 = 1;
     pub(crate) const MIN_FILES_PANE_WIDTH: u16 = 18;
     pub(crate) const MIN_EDITOR_PANE_WIDTH: u16 = 28;
     pub(crate) const FS_REFRESH_DEBOUNCE_MS: u64 = 120;
@@ -102,6 +100,7 @@ impl App {
             editor_column_rect: Rect::default(),
             minimap_enabled: true,
             minimap_dragging: false,
+            slim_mode: false,
             context_menu: ContextMenuState {
                 open: false,
                 index: 0,
@@ -409,14 +408,20 @@ impl App {
     }
 
     pub(crate) fn restore_persisted_state(&mut self) {
-        let Some(saved) = load_persisted_state() else {
-            return;
-        };
+        if let Some(saved) = load_persisted_state() {
+            self.apply_persisted_state(saved);
+        }
+    }
+
+    pub(crate) fn apply_persisted_state(&mut self, saved: PersistedState) {
         if let Some(word_wrap) = saved.word_wrap {
             self.word_wrap = word_wrap;
         }
         if let Some(minimap) = saved.minimap {
             self.minimap_enabled = minimap;
+        }
+        if let Some(slim_mode) = saved.slim_mode {
+            self.slim_mode = slim_mode;
         }
         if let Some(width) = saved.files_pane_width {
             self.files_pane_width = width.max(Self::MIN_FILES_PANE_WIDTH);
@@ -432,14 +437,18 @@ impl App {
         }
     }
 
-    pub(crate) fn persist_state(&mut self) {
-        let state = PersistedState {
+    pub(crate) fn persisted_state(&self) -> PersistedState {
+        PersistedState {
             theme_name: self.active_theme().name.clone(),
             files_pane_width: Some(self.files_pane_width),
             word_wrap: Some(self.word_wrap),
             minimap: Some(self.minimap_enabled),
-        };
-        if save_persisted_state(&state).is_err() {
+            slim_mode: Some(self.slim_mode),
+        }
+    }
+
+    pub(crate) fn persist_state(&mut self) {
+        if save_persisted_state(&self.persisted_state()).is_err() {
             self.set_status("Failed to persist app state");
         }
     }
@@ -536,6 +545,7 @@ impl App {
             CommandAction::MoveTabToOtherPane,
             CommandAction::ClosePane,
             CommandAction::ToggleMinimap,
+            CommandAction::ToggleSlimMode,
             CommandAction::NotebookNextCell,
             CommandAction::NotebookPrevCell,
             CommandAction::NotebookInsertCellBelow,
@@ -646,6 +656,7 @@ impl App {
             CommandAction::MoveTabToOtherPane => self.move_tab_to_other_pane(),
             CommandAction::ClosePane => self.close_pane(),
             CommandAction::ToggleMinimap => self.toggle_minimap(),
+            CommandAction::ToggleSlimMode => self.toggle_slim_mode(),
             CommandAction::NotebookNextCell => self.notebook_next_cell(),
             CommandAction::NotebookPrevCell => self.notebook_prev_cell(),
             CommandAction::NotebookInsertCellBelow => self.notebook_insert_cell_below(),
@@ -855,8 +866,9 @@ impl App {
         }
     }
 
-    /// Content area of the editor: inside the border and horizontal padding,
-    /// minus the minimap column when it is shown.
+    /// Content area of the editor: everything right of the pane's first
+    /// column (the divider, or a blank margin), minus the minimap column
+    /// when it is shown. The editor has no border.
     pub(crate) fn editor_inner_rect(&self) -> Rect {
         let r = self.editor_rect;
         let minimap_cols = if self.minimap_shown() {
@@ -865,12 +877,10 @@ impl App {
             0
         };
         Rect::new(
-            r.x.saturating_add(1 + Self::EDITOR_PAD_X),
-            r.y.saturating_add(1),
-            r.width
-                .saturating_sub(2 + 2 * Self::EDITOR_PAD_X)
-                .saturating_sub(minimap_cols),
-            r.height.saturating_sub(2),
+            r.x.saturating_add(1),
+            r.y,
+            r.width.saturating_sub(1).saturating_sub(minimap_cols),
+            r.height,
         )
     }
 
@@ -879,21 +889,27 @@ impl App {
         self.minimap_enabled && self.editor_rect.width >= MINIMAP_MIN_PANE_WIDTH
     }
 
-    /// Screen rect of the minimap column inside the editor border.
+    /// Screen rect of the minimap column at the editor's right edge.
     pub(crate) fn minimap_rect(&self) -> Option<Rect> {
         if !self.minimap_shown() {
             return None;
         }
         let r = self.editor_rect;
-        let x = r
-            .right()
-            .saturating_sub(1 + Self::EDITOR_PAD_X + MINIMAP_WIDTH);
-        Some(Rect::new(
-            x,
-            r.y.saturating_add(1),
-            MINIMAP_WIDTH,
-            r.height.saturating_sub(2),
-        ))
+        let x = r.right().saturating_sub(MINIMAP_WIDTH);
+        Some(Rect::new(x, r.y, MINIMAP_WIDTH, r.height))
+    }
+
+    /// Slim mode hides the status bar and the project name; the editor gets
+    /// the status bar's row.
+    pub(crate) fn toggle_slim_mode(&mut self) {
+        self.slim_mode = !self.slim_mode;
+        self.persist_state();
+        // Shown only when the status bar is back: in slim mode it is hidden.
+        self.set_status(if self.slim_mode {
+            "Slim mode on"
+        } else {
+            "Slim mode off"
+        });
     }
 
     pub(crate) fn toggle_minimap(&mut self) {

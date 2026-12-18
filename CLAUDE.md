@@ -60,6 +60,7 @@ Core model remains the same:
 ## File Tree
 
 - The root directory is implicit — its children appear directly at the top level of the Files pane
+- The tree header shows the project folder name, shortened so it never covers the buttons
 - **[+]/[-] buttons** in the tree header bar (right-aligned) expand/collapse all folders via mouse click
 - **Keyboard shortcuts** (when tree is focused):
   - `Up/Down/K/J` — navigate
@@ -79,6 +80,13 @@ Core model remains the same:
 - **Bracketed paste** — multi-line paste without auto-pair doubling
 - **Inline ghost completion** — LSP ghost text shown inline, Tab to accept
 
+## Layout
+
+- Compact by default: no top banner, no border or padding around the code, a one-row status bar. Each pane is a tab row plus code.
+- The status bar shows the file format after `Ln/Col` (`Tab::file_format`).
+- **Slim mode** (`F8`, palette "Toggle Slim Mode", `slim_mode` in `state.json`) hides the status bar and the project name; the code gets the freed row.
+- Tests must not call handlers that write `state.json` (`App::persist_state`): set the field, or use `App::persisted_state` / `App::apply_persisted_state`.
+
 ## Themes
 
 `themes/*.json` — Each file defines background, foreground, accent, selection, border, and UI element colors. Parsed via `ThemeFile` struct with serde. Fallback to built-in dark theme if no files found.
@@ -87,7 +95,7 @@ Core model remains the same:
 
 ```
 INLINE_GHOST_MIN_PREFIX: 3      // Min chars before showing inline completion
-EDITOR_GUTTER_WIDTH: 10         // Line number + fold marker gutter width
+EDITOR_GUTTER_WIDTH: 11         // Line number + fold marker gutter width
 MIN_FILES_PANE_WIDTH: 18
 MIN_EDITOR_PANE_WIDTH: 28
 FS_REFRESH_DEBOUNCE_MS: 120

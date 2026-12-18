@@ -621,7 +621,7 @@ impl App {
             return;
         };
         let (cursor_row, cursor_col) = tab.editor.cursor();
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             if let Some(tab) = self.active_tab_mut() {
                 tab.editor_scroll_row = 0;
@@ -690,7 +690,7 @@ impl App {
     /// viewport. This prevents `sync_editor_scroll_guess` from snapping
     /// the viewport back to the old cursor position on the next action.
     pub(crate) fn clamp_cursor_to_viewport(&mut self) {
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -735,7 +735,7 @@ impl App {
         let Some(tab) = self.active_tab() else {
             return;
         };
-        let inner_height = self.editor_rect.height.saturating_sub(2) as usize;
+        let inner_height = self.editor_inner_rect().height as usize;
         if inner_height == 0 {
             return;
         }
@@ -952,7 +952,7 @@ impl App {
 
     pub(crate) fn gutter_row_from_mouse(&self, y: u16) -> Option<usize> {
         let tab = self.active_tab()?;
-        let inner_y = y.saturating_sub(self.editor_rect.y.saturating_add(1)) as usize;
+        let inner_y = y.saturating_sub(self.editor_inner_rect().y) as usize;
         let visible_idx = tab.editor_scroll_row + inner_y;
         tab.visible_rows_map.get(visible_idx).copied()
     }

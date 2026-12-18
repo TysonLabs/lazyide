@@ -106,22 +106,35 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
 `draw()` in `ui/mod.rs` builds the frame in layers:
 
 ```
-1. Layout         3-row vertical: top bar | main content | status bar
-2. Main split     If file tree open: [tree | editor], else [editor]. The editor's
-                  left border doubles as the draggable divider and is redrawn
-                  with junctions in the first pane's focus color. When split, the
-                  editor column is divided by `App::pane_layout` (ratio in
-                  `split_ratio`) and each pane renders its own tab row + block.
-3. Top bar        "lazyide  root: ..." (branch and file live in the status bar)
-4. File tree      ListWidget with TreeItem names, indent by depth
+1. Layout         2-row vertical: main content | status bar (1 row). In slim
+                  mode (`App::slim_mode`, F8, persisted in state.json as
+                  `slim_mode`) the status bar row has height 0 and is not drawn.
+                  There is no top bar.
+2. Main split     If file tree open: [tree | editor], else [editor]. The first
+                  column of the editor column is the draggable divider
+                  (`divider_rect`), drawn as the tree's right border in the
+                  tree's focus color. When split, the editor column is divided
+                  by `App::pane_layout` (ratio in `split_ratio`) and each pane
+                  renders its own tab row + code. The panes have no border, so
+                  `draw()` draws the drag handle (`split_divider_rect`): the
+                  second pane's first column (vertical split) or a row of its
+                  own under the upper pane (horizontal split).
+3. Files header   The tree block's top border: the project folder name
+                  ("Files" in slim mode or for a root with no name), cut with
+                  `status_bar::fit_end` to the cells left of the `[+][-]`
+                  buttons. The cut is computed in `draw()` from the pane width.
+4. File tree      ListWidget with TreeItem names, indent by depth. Borders on
+                  the top and left only; rows fill the pane below the header
                   Files colored by git status (theme git_modified/git_added,
                   untracked=muted), directories inherit highest child status
-5. Tab bar        Its own row above the editor block: active tab underlined in
+5. Tab bar        Its own row above the code: active tab underlined in
                   the accent color, × close buttons, ● dirty marker, click rects
                   stored in app.tab_rects / app.tab_bar_rect
-6. Editor         Line-by-line rendering inside a 1-char horizontal padding
-                  (App::editor_inner_rect, which also excludes the minimap
-                  column when App::minimap_shown()), 11-char gutter:
+6. Editor         Line-by-line rendering with no border and no padding.
+                  `App::editor_inner_rect` is the pane minus its first column
+                  (the divider, or a blank margin) and minus the minimap
+                  column when App::minimap_shown(). Handlers read the viewport
+                  height from it. 11-char gutter:
                     - Line number (5 chars)
                     - Fold indicator (triangle, 2 chars)
                     - Diagnostic marker (colored dot, 1 char)
@@ -138,7 +151,11 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
                   Alt+I (persisted in state.json as `minimap`).
 7. Status bar     ui/status_bar.rs — left: focus chip + git branch +/-; center:
                   status message (5s TTL) > breadcrumbs of open file > keybind
-                  hints; right: Ln/Col, ● errors ▲ warnings, UTF-8, Wrap
+                  hints; right: Ln/Col, ● errors ▲ warnings, file format
+                  (`Tab::file_format`, e.g. Rust / TOML / TypeScript; more
+                  exact than `SyntaxLang`), UTF-8, Wrap. One row, no border.
+                  Not drawn in slim mode, so status messages are not visible
+                  there.
 8. Overlays       Modals rendered last (on top): menus, prompts, help, etc.
                   Each gets a 1-cell drop shadow (helpers::clear_with_shadow).
 ```
