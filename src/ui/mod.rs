@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod folding_tests;
 mod helpers;
 #[cfg(test)]
 mod layout_tests;
@@ -47,6 +49,28 @@ fn line_content_spans(
     }
     let bracket_colors = [theme.bracket_1, theme.bracket_2, theme.bracket_3];
     highlight_line(segment_text, lang, theme, bracket_depth, &bracket_colors).spans
+}
+
+/// Style of the dots that mark a folded block, in the editor and the minimap.
+fn fold_marker_style(theme: &crate::theme::Theme) -> Style {
+    Style::default()
+        .fg(theme.bg)
+        .bg(theme.accent)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// Columns of the widest fold marker, `{ ... }`.
+pub(crate) const FOLD_MARKER_WIDTH: usize = 7;
+
+/// Marker drawn after a folded header: `{ ... }` for a brace block (it stands
+/// in for the header's trailing `{`), ` ...` for any other fold.
+fn fold_marker_spans(brace: bool, theme: &crate::theme::Theme) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::raw(if brace { "{ " } else { " " })];
+    spans.push(Span::styled("...", fold_marker_style(theme)));
+    if brace {
+        spans.push(Span::raw(" }"));
+    }
+    spans
 }
 
 fn slice_chars(s: &str, start: usize, end: usize) -> String {
@@ -585,7 +609,33 @@ fn render_editor_pane(
         // Gutter separator, then one space before the code.
         spans.push(Span::styled("│", Style::default().fg(theme.border)));
         spans.push(Span::raw(" "));
-        let segment_text = slice_chars(&lines_ref[row], seg_start, seg_end).replace('\t', "    ");
+        let mut segment_text =
+            slice_chars(&lines_ref[row], seg_start, seg_end).replace('\t', "    ");
+        // A folded header shows a marker after its last segment. The marker
+        // takes the place of a trailing `{`, so a brace block reads `{ ... }`.
+        let fold_marker = if seg_end == lines_ref[row].chars().count()
+            && folded_starts_ref.contains(&row)
+            && let Some(end_line) = fold_ranges_ref
+                .iter()
+                .filter(|fr| fr.start_line == row)
+                .map(|fr| fr.end_line)
+                .max()
+        {
+            // A brace block: the header ends with `{` and the last hidden
+            // line starts with `}`. An indentation fold whose body merely ends
+            // with a nested `}` keeps the plain marker.
+            let text_len = segment_text.trim_end().len();
+            let brace = segment_text[..text_len].ends_with('{')
+                && lines_ref
+                    .get(end_line)
+                    .is_some_and(|l| l.trim_start().starts_with('}'));
+            if brace {
+                segment_text.truncate(text_len - 1);
+            }
+            fold_marker_spans(brace, theme)
+        } else {
+            Vec::new()
+        };
         let bd = bracket_depths_ref.get(row).copied().unwrap_or(0);
         let hl_spans =
             line_content_spans(&segment_text, &lines_ref[row], is_notebook, lang, theme, bd);
@@ -596,10 +646,15 @@ fn render_editor_pane(
             hl_spans
         };
         let content_width = inner_w.saturating_sub(App::EDITOR_GUTTER_WIDTH as usize);
-        let content_spans = if !app.word_wrap && scroll_col > 0 {
-            clip_spans_by_columns(content_spans, scroll_col, content_width)
-        } else if !app.word_wrap {
-            clip_spans_by_columns(content_spans, 0, content_width)
+        // Keep room for the fold marker: the text is cut short so the marker
+        // stays on screen with a long header and at any horizontal scroll.
+        let fold_marker = clip_spans_by_columns(fold_marker, 0, content_width);
+        let marker_width: usize = fold_marker.iter().map(|s| s.content.chars().count()).sum();
+        let text_width = content_width - marker_width;
+        let content_spans = if !app.word_wrap {
+            clip_spans_by_columns(content_spans, scroll_col, text_width)
+        } else if marker_width > 0 {
+            clip_spans_by_columns(content_spans, 0, text_width)
         } else {
             content_spans
         };
@@ -651,6 +706,13 @@ fn render_editor_pane(
                 (content_spans, false)
             };
         spans.extend(content_spans);
+        spans.extend(fold_marker.into_iter().map(|s| {
+            if sel_extends_to_eol && s.style.bg.is_none() {
+                s.patch_style(Style::default().bg(theme.selection))
+            } else {
+                s
+            }
+        }));
         // Pad line to full width so stale characters from previous frame are overwritten
         let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
         if used < inner_w {
@@ -683,21 +745,7 @@ fn render_editor_pane(
         } else {
             hl
         };
-        if is_first_segment
-            && let Some(fr) = fold_ranges_ref
-                .iter()
-                .find(|fr| fr.start_line == row && folded_starts_ref.contains(&fr.start_line))
-        {
-            let folded = fr.end_line.saturating_sub(fr.start_line);
-            let mut spans = hl.spans;
-            spans.push(Span::styled(
-                format!("  ... [{} lines]", folded),
-                Style::default().fg(theme.fg_muted),
-            ));
-            lines_out.push(Line::from(spans));
-        } else {
-            lines_out.push(hl);
-        }
+        lines_out.push(hl);
     }
     let editor_text = Paragraph::new(lines_out).style(Style::default().bg(theme.bg).fg(theme.fg));
     frame.render_widget(editor_text, inner);
@@ -708,6 +756,7 @@ fn render_editor_pane(
             theme,
             lines_ref,
             visible_rows_map_ref,
+            folded_starts_ref,
             start_row,
             visible_rows,
             cursor_row,
@@ -793,6 +842,7 @@ fn render_minimap(
     theme: &crate::theme::Theme,
     lines: &[String],
     visible_rows_map: &[usize],
+    folded_starts: &HashSet<usize>,
     start_row: usize,
     viewport_rows: usize,
     cursor_row: usize,
@@ -840,6 +890,18 @@ fn render_minimap(
             theme.border
         };
         let base = Style::default().bg(row_bg);
+        // A row that holds a folded header shows the fold dots, not a bar.
+        let folded_here = folded_starts
+            .iter()
+            .any(|s| (from..to).contains(s) && visible_rows_map.binary_search(s).is_ok());
+        if folded_here {
+            let dots = bar_cols.min(3);
+            out.push(Line::from(vec![
+                Span::styled(".".repeat(dots), fold_marker_style(theme)),
+                Span::styled(" ".repeat(bar_cols - dots), base),
+            ]));
+            continue;
+        }
         out.push(Line::from(vec![
             Span::styled("━".repeat(w), base.fg(bar_fg)),
             Span::styled(" ".repeat(bar_cols - w), base),

@@ -630,6 +630,10 @@ pub(crate) fn render_help(app: &mut App, frame: &mut Frame<'_>) {
             muted,
         )),
         Line::from(Span::styled(
+            "Folded block shows { ... }  |  Arrow keys skip its hidden lines",
+            muted,
+        )),
+        Line::from(Span::styled(
             "[+]/[-] buttons in tree header: expand/collapse all folders",
             muted,
         )),
