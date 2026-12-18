@@ -3,7 +3,7 @@
 //! diagnostics, and encoding on the right.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -22,6 +22,24 @@ use crate::util::relative_path;
 
 /// How long a status message stays in the bar before breadcrumbs return.
 pub(crate) const STATUS_MESSAGE_TTL: Duration = Duration::from_secs(5);
+
+/// How long a new status message shows the status bar row in slim mode.
+pub(crate) const SLIM_MESSAGE_TTL: Duration = Duration::from_secs(3);
+
+/// True while the status message is younger than `ttl` at `now`.
+fn message_live(app: &App, now: Instant, ttl: Duration) -> bool {
+    !app.status.is_empty()
+        && app
+            .status_set_at
+            .is_some_and(|set_at| now.saturating_duration_since(set_at) < ttl)
+}
+
+/// Rows the status bar takes at `now`: 1, or in slim mode 0 unless a status
+/// message is younger than `SLIM_MESSAGE_TTL`. The event loop redraws at
+/// least every 100 ms, so the row goes back to the editor without a timer.
+pub(crate) fn status_bar_rows(app: &App, now: Instant) -> u16 {
+    u16::from(!app.slim_mode || message_live(app, now, SLIM_MESSAGE_TTL))
+}
 
 pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let theme = app.active_theme();
@@ -130,11 +148,7 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
 }
 
 fn center_content(app: &App, theme: &Theme) -> (String, Style) {
-    let message_live = !app.status.is_empty()
-        && app
-            .status_set_at
-            .is_some_and(|t| t.elapsed() < STATUS_MESSAGE_TTL);
-    if message_live {
+    if message_live(app, Instant::now(), STATUS_MESSAGE_TTL) {
         return (
             app.status.clone(),
             Style::default().fg(theme.accent_secondary),

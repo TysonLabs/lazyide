@@ -85,7 +85,8 @@ Core model remains the same:
 
 - Compact by default: no top banner, no border or padding around the code, a one-row status bar. Each pane is a tab row plus code.
 - The status bar shows the file format after `Ln/Col` (`Tab::file_format`).
-- **Slim mode** (`F8`, palette "Toggle Slim Mode", `slim_mode` in `state.json`) hides the status bar and the project name; the code gets the freed row.
+- **Slim mode** (`F8`, palette "Toggle Slim Mode", `slim_mode` in `state.json`) hides the status bar and the project name; the code gets the freed row. A new status message shows the status bar for 3 seconds (`status_bar::status_bar_rows(app, now)`, decided in `draw()` from `status_set_at`; no timer). Code that runs on every loop pass must not replace a live message or reset the same one in slim mode (`update_status_for_cursor`).
+- **Folds and the cursor** — the cursor is never on a hidden line: `draw()` calls `App::reveal_cursor()`, which unfolds what hides the cursor, so a new jump needs no fold code. Fold commands move the cursor to the fold's header (`move_cursor_to_fold_header`).
 - Tests must not call handlers that write `state.json` (`App::persist_state`): set the field, or use `App::persisted_state` / `App::apply_persisted_state`.
 
 ## Themes

@@ -27,10 +27,11 @@ use crate::syntax::SyntaxLang;
 use crate::tab::{FoldRange, Tab};
 use crate::theme::{Theme, load_themes};
 use crate::types::{CommandAction, Focus, PendingAction, PromptMode, PromptState};
+use crate::ui::status_bar_rows;
 use crate::util::{
     command_action_label, compute_git_change_summary, compute_git_file_statuses,
     compute_tab_fold_ranges, detect_git_branch, relative_path, spawn_git_refresh, text_to_lines,
-    wrap_segments_for_line,
+    to_u16_saturating, wrap_segments_for_line,
 };
 
 impl App {
@@ -686,6 +687,16 @@ impl App {
             let cursor_row = tab.editor.cursor().0;
             if let Some(diag) = tab.diagnostics.iter().find(|d| d.line == cursor_row + 1) {
                 let message = format!("[{}] {}", diag.severity, diag.message);
+                if self.slim_mode {
+                    // This runs before every draw. Repeating the diagnostic
+                    // would keep the row on screen forever, while replacing a
+                    // newer action/error message would prevent that message
+                    // from ever being drawn by the event loop.
+                    let message_shown = status_bar_rows(self, Instant::now()) > 0;
+                    if self.status == message || message_shown {
+                        return;
+                    }
+                }
                 self.set_status(message);
             }
         }
@@ -940,16 +951,24 @@ impl App {
     }
 
     /// Slim mode hides the status bar and the project name; the editor gets
-    /// the status bar's row.
+    /// the status bar's row, except while a new status message is shown
+    /// (`status_bar::status_bar_rows`).
     pub(crate) fn toggle_slim_mode(&mut self) {
-        self.slim_mode = !self.slim_mode;
+        self.set_slim_mode(!self.slim_mode);
         self.persist_state();
-        // Shown only when the status bar is back: in slim mode it is hidden.
-        self.set_status(if self.slim_mode {
-            "Slim mode on"
+    }
+
+    /// `toggle_slim_mode` without the write to `state.json`.
+    pub(crate) fn set_slim_mode(&mut self, on: bool) {
+        self.slim_mode = on;
+        if on {
+            // No message: it would keep the status bar on screen, as if the
+            // key did nothing. A message set just before goes too.
+            self.status.clear();
+            self.status_set_at = None;
         } else {
-            "Slim mode off"
-        });
+            self.set_status("Slim mode off");
+        }
     }
 
     pub(crate) fn toggle_minimap(&mut self) {
@@ -1035,6 +1054,55 @@ impl App {
         fallback.unwrap_or_else(|| self.visible_index_of_source_row(row))
     }
 
+    /// After a fold command: if the cursor's line is now hidden, move the
+    /// cursor to the header of the fold that hides it, which is the nearest
+    /// displayed line above. Needs a fresh `visible_rows_map`.
+    fn move_cursor_to_fold_header(&mut self) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let (row, col) = tab.editor.cursor();
+        if tab.visible_rows_map.binary_search(&row).is_ok() {
+            return;
+        }
+        if let Some(header) = tab.visible_rows_map.iter().rfind(|r| **r < row) {
+            tab.editor.move_cursor(ratatui_textarea::CursorMove::Jump(
+                to_u16_saturating(*header),
+                to_u16_saturating(col),
+            ));
+        }
+    }
+
+    /// Unfold every fold that hides the cursor's line. `ui::draw` calls this
+    /// first, so no jump (go to line, search, definition, diff, end of file)
+    /// and no edit can leave the cursor on a line that is not displayed.
+    /// Moves that must not unfold (arrow keys, fold commands) put the cursor
+    /// on a displayed line themselves before the next draw.
+    pub(crate) fn reveal_cursor(&mut self) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        if tab.folded_starts.is_empty() {
+            return;
+        }
+        let row = tab.editor.cursor().0;
+        let hiding: Vec<usize> = tab
+            .fold_ranges
+            .iter()
+            .filter(|fr| fr.start_line < row && row <= fr.end_line)
+            .map(|fr| fr.start_line)
+            .filter(|start| tab.folded_starts.contains(start))
+            .collect();
+        if hiding.is_empty() {
+            return;
+        }
+        for start in hiding {
+            tab.folded_starts.remove(&start);
+        }
+        self.rebuild_visible_rows();
+        self.sync_editor_scroll_guess();
+    }
+
     pub(crate) fn fold_range_starting_at(&self, row: usize) -> Option<&FoldRange> {
         let tab = self.active_tab()?;
         tab.fold_ranges.iter().find(|fr| fr.start_line == row)
@@ -1057,6 +1125,7 @@ impl App {
                 self.set_status(format!("Folded lines {}-{}", start_line + 1, end_line + 1));
             }
             self.rebuild_visible_rows();
+            self.move_cursor_to_fold_header();
             self.sync_editor_scroll_guess();
         }
     }
@@ -1079,6 +1148,7 @@ impl App {
         if let Some((start_line, end_line)) = candidate {
             self.tabs[self.active_tab].folded_starts.insert(start_line);
             self.rebuild_visible_rows();
+            self.move_cursor_to_fold_header();
             self.sync_editor_scroll_guess();
             self.set_status(format!("Folded lines {}-{}", start_line + 1, end_line + 1));
         } else {
@@ -1123,6 +1193,7 @@ impl App {
         }
         let count = tab.folded_starts.len();
         self.rebuild_visible_rows();
+        self.move_cursor_to_fold_header();
         self.sync_editor_scroll_guess();
         self.set_status(format!("Folded {} blocks", count));
     }

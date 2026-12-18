@@ -10,8 +10,10 @@ use ratatui_textarea::CursorMove;
 
 use crate::app::App;
 use crate::app::SplitDirection;
+use crate::keybinds::KeyAction;
 use crate::minimap::lines_per_row;
-use crate::types::Focus;
+use crate::tab::{GitLineStatus, ProjectSearchHit};
+use crate::types::{Focus, PromptMode};
 
 const BLOCK: [&str; 5] = [
     "fn main() {",
@@ -36,6 +38,7 @@ fn setup(
     app.open_file(path).expect("open");
     app.focus = Focus::Editor;
     app.word_wrap = word_wrap;
+    app.slim_mode = false;
     app.minimap_enabled = false;
     app.files_view_open = false;
     app.editor_gutter_width = App::DEFAULT_GUTTER_WIDTH;
@@ -482,4 +485,236 @@ fn both_panes_of_a_split_skip_their_own_folds() {
     assert_eq!(cursor(&app).0, 0);
     draw(&mut app, &mut term);
     assert_eq!(code_row(&app, &term, 0).trim_end(), "fn main() { ... }");
+}
+
+/// Lines 0-7 are `fn outer` with the nested `if` block on lines 2-4; lines
+/// 9-11 are `fn helper`. The file ends on helper's `}` (no final newline).
+const NESTED: [&str; 12] = [
+    "fn outer() {",
+    "    first();",
+    "    if ready {",
+    "        helper();",
+    "    }",
+    "    second();",
+    "    third();",
+    "}",
+    "",
+    "fn helper() {",
+    "    needle();",
+    "}",
+];
+
+fn folded(app: &App) -> Vec<usize> {
+    let mut starts: Vec<usize> = app
+        .active_tab()
+        .expect("tab")
+        .folded_starts
+        .iter()
+        .copied()
+        .collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// Fold the blocks that start on `starts`, with the cursor on line 0.
+fn nested_with_folds(starts: &[usize]) -> (tempfile::TempDir, App, Terminal<TestBackend>) {
+    let (dir, mut app, mut term) = setup("rs", &NESTED, false, 80);
+    for start in starts {
+        app.toggle_fold_at_row(*start);
+    }
+    draw(&mut app, &mut term);
+    assert_eq!(folded(&app), starts);
+    assert_eq!(cursor(&app), (0, 0));
+    (dir, app, term)
+}
+
+/// Draw, then check that the cursor is on `row`, that `row` is displayed with
+/// `text`, and that exactly the blocks on `still_folded` stay folded.
+fn assert_cursor_shown(
+    app: &mut App,
+    term: &mut Terminal<TestBackend>,
+    row: usize,
+    text: &str,
+    still_folded: &[usize],
+) {
+    draw(app, term);
+    assert_eq!(cursor(app).0, row);
+    assert_eq!(folded(app), still_folded);
+    let tab = app.active_tab().expect("tab");
+    let shown = tab
+        .visible_rows_map
+        .iter()
+        .position(|r| *r == row)
+        .expect("the cursor's line is displayed");
+    let screen_row = (shown - tab.editor_scroll_row) as u16;
+    let drawn = code_row(app, term, screen_row);
+    assert!(drawn.contains(text), "{drawn:?} has no {text:?}");
+}
+
+#[test]
+fn go_to_line_into_a_fold_unfolds_what_hides_the_line() {
+    // The inner fold alone, the outer fold alone, and both.
+    for starts in [&[2][..], &[0], &[0, 2]] {
+        let (_dir, mut app, mut term) = nested_with_folds(&[9]);
+        for start in starts {
+            app.toggle_fold_at_row(*start);
+        }
+        app.apply_prompt(PromptMode::GoToLine, "4".to_string())
+            .expect("go to line");
+        // The fold of `fn helper` does not hide line 4 and stays folded.
+        assert_cursor_shown(&mut app, &mut term, 3, "helper();", &[9]);
+    }
+}
+
+#[test]
+fn a_jump_to_a_folded_header_or_past_a_fold_keeps_the_fold() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 9]);
+    app.apply_prompt(PromptMode::GoToLine, "10".to_string())
+        .expect("go to line");
+    assert_cursor_shown(&mut app, &mut term, 9, "fn helper() { ... }", &[0, 9]);
+    app.apply_prompt(PromptMode::GoToLine, "9".to_string())
+        .expect("go to line");
+    assert_cursor_shown(&mut app, &mut term, 8, "", &[0, 9]);
+    // Line 6 is inside the outer block but not inside the folded inner one.
+    let (_dir, mut app, mut term) = nested_with_folds(&[2]);
+    app.apply_prompt(PromptMode::GoToLine, "6".to_string())
+        .expect("go to line");
+    assert_cursor_shown(&mut app, &mut term, 5, "second();", &[2]);
+}
+
+#[test]
+fn find_in_file_into_a_fold_unfolds_it() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 9]);
+    app.search_in_open_file("needle");
+    assert_cursor_shown(&mut app, &mut term, 10, "needle();", &[0]);
+    // Find next wraps to the same match after the block is folded again.
+    jump(&mut app, 0, 0);
+    app.toggle_fold_at_row(9);
+    app.run_key_action(KeyAction::FindNext).expect("find next");
+    assert_cursor_shown(&mut app, &mut term, 10, "needle();", &[0]);
+}
+
+#[test]
+fn project_search_result_into_a_fold_unfolds_it() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 2, 9]);
+    let path = app.open_path().expect("path").clone();
+    app.search_results.results = vec![ProjectSearchHit {
+        path,
+        line: 4,
+        preview: String::new(),
+    }];
+    app.search_results.index = 0;
+    app.open_selected_search_result().expect("open hit");
+    assert_cursor_shown(&mut app, &mut term, 3, "helper();", &[9]);
+}
+
+#[test]
+fn go_to_definition_into_a_fold_unfolds_it() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[9]);
+    // On `helper` in line 3; its definition is the folded header on line 9.
+    jump(&mut app, 3, 10);
+    assert!(app.try_local_definition_jump());
+    assert_cursor_shown(&mut app, &mut term, 9, "fn helper() { ... }", &[9]);
+    // From inside `fn helper` to a definition inside the folded outer block.
+    let (_dir, mut app, mut term) = setup(
+        "rs",
+        &[
+            "mod m {",
+            "    fn inner() {}",
+            "}",
+            "fn call() {",
+            "    inner();",
+            "}",
+        ],
+        false,
+        80,
+    );
+    app.toggle_fold_at_row(0);
+    jump(&mut app, 4, 5);
+    assert!(app.try_local_definition_jump());
+    assert_cursor_shown(&mut app, &mut term, 1, "fn inner() {}", &[]);
+}
+
+#[test]
+fn diff_change_jump_into_a_fold_unfolds_it() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 2, 9]);
+    let tab = app.active_tab_mut().expect("tab");
+    tab.git_line_status = vec![GitLineStatus::None; NESTED.len()];
+    tab.git_line_status[3] = GitLineStatus::Modified;
+    tab.git_line_status[10] = GitLineStatus::Added;
+    app.jump_to_change(true);
+    assert_cursor_shown(&mut app, &mut term, 3, "helper();", &[9]);
+    app.jump_to_change(true);
+    assert_cursor_shown(&mut app, &mut term, 10, "needle();", &[]);
+    app.toggle_fold_at_row(2);
+    jump(&mut app, 11, 0);
+    app.jump_to_change(false);
+    app.jump_to_change(false);
+    assert_cursor_shown(&mut app, &mut term, 3, "helper();", &[]);
+}
+
+#[test]
+fn go_to_end_unfolds_a_fold_that_reaches_the_last_line() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 9]);
+    app.run_key_action(KeyAction::GoToEnd).expect("end");
+    assert_cursor_shown(&mut app, &mut term, 11, "}", &[0]);
+}
+
+#[test]
+fn folding_a_block_around_the_cursor_moves_the_cursor_to_its_header() {
+    // Fold at the cursor (Ctrl+J): the innermost block around line 3.
+    let (_dir, mut app, mut term) = nested_with_folds(&[]);
+    jump(&mut app, 3, 8);
+    app.toggle_fold_at_cursor();
+    assert_eq!(cursor(&app), (2, 8));
+    assert_cursor_shown(&mut app, &mut term, 2, "if ready { ... }", &[2]);
+    // The same key again unfolds it: the cursor is on the header.
+    app.toggle_fold_at_cursor();
+    assert_cursor_shown(&mut app, &mut term, 2, "if ready {", &[]);
+
+    // Fold all: the cursor goes to the outermost header, which is displayed.
+    jump(&mut app, 3, 8);
+    app.fold_all();
+    let mut all: Vec<usize> = app
+        .active_tab()
+        .expect("tab")
+        .fold_ranges
+        .iter()
+        .map(|fr| fr.start_line)
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    assert!(all.contains(&0) && all.contains(&2), "{all:?}");
+    assert_cursor_shown(&mut app, &mut term, 0, "fn outer() { ... }", &all);
+
+    // Gutter click on the outer block's marker with the cursor inside it.
+    let (_dir, mut app, mut term) = nested_with_folds(&[]);
+    jump(&mut app, 6, 4);
+    app.toggle_fold_at_row(0);
+    assert_cursor_shown(&mut app, &mut term, 0, "fn outer() { ... }", &[0]);
+}
+
+#[test]
+fn folding_a_block_away_from_the_cursor_leaves_the_cursor() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[]);
+    jump(&mut app, 10, 4);
+    app.toggle_fold_at_row(0);
+    assert_eq!(cursor(&app), (10, 4));
+    assert_cursor_shown(&mut app, &mut term, 10, "needle();", &[0]);
+    // On the block's last line the cursor is hidden too.
+    jump(&mut app, 11, 1);
+    app.toggle_fold_at_row(9);
+    assert_cursor_shown(&mut app, &mut term, 9, "fn helper() { ... }", &[0, 9]);
+}
+
+#[test]
+fn enter_at_the_end_of_a_folded_header_unfolds_the_block() {
+    let (_dir, mut app, mut term) = nested_with_folds(&[0, 9]);
+    jump(&mut app, 9, NESTED[9].len() as u16);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(cursor(&app).0, 10);
+    assert_cursor_shown(&mut app, &mut term, 10, "", &[0]);
+    let tab = app.active_tab().expect("tab");
+    assert_eq!(tab.editor.lines()[11], "    needle();");
+    assert!(tab.visible_rows_map.contains(&11));
 }

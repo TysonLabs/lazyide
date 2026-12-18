@@ -101,17 +101,26 @@ Every pending action has key handling in `handle_pending_key()` (`app/input_hand
 
 Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling through to `tui_textarea::Input` for basic text editing (arrow keys, typing characters, etc.).
 
-Up and Down (plain or with Shift) are the exception when word wrap is on or the tab has a folded block: `App::move_cursor_visual(down, select)` moves one displayed row through `Tab::visible_rows_map`, the same map the renderer draws from, so the cursor skips lines hidden inside a fold. It keeps the cursor's column within the displayed row, so a move between wrapped rows of one line goes straight up or down. Plain Up/Down run before the keybind lookup; Shift+Up/Down run only when no keybind claims the key. With no fold and wrap off, the keys go to the text area as before. A cursor move the text area makes itself (Left, Right, word moves) is followed by `App::move_cursor_out_of_fold(before)`: if the cursor landed on a hidden line, it carries on in the same direction to the next displayed line. On a folded header `sync_editor_scroll_col()` keeps the cursor left of the fold marker (`ui::FOLD_MARKER_WIDTH`). Moves that jump to a given line (go to line, search and definition jumps, end of file, diff jumps), folding a block from inside it, and edits that add a line after a folded header do not check folds and can leave the cursor on a hidden line.
+Up and Down (plain or with Shift) are the exception when word wrap is on or the tab has a folded block: `App::move_cursor_visual(down, select)` moves one displayed row through `Tab::visible_rows_map`, the same map the renderer draws from, so the cursor skips lines hidden inside a fold. It keeps the cursor's column within the displayed row, so a move between wrapped rows of one line goes straight up or down. Plain Up/Down run before the keybind lookup; Shift+Up/Down run only when no keybind claims the key. With no fold and wrap off, the keys go to the text area as before. A cursor move the text area makes itself (Left, Right, word moves) is followed by `App::move_cursor_out_of_fold(before)`: if the cursor landed on a hidden line, it carries on in the same direction to the next displayed line. On a folded header `sync_editor_scroll_col()` keeps the cursor left of the fold marker (`ui::FOLD_MARKER_WIDTH`).
+
+**The cursor is never on a hidden line.** Three rules keep this true:
+
+- Arrow keys and other text-area moves skip folds (above). They never unfold.
+- A fold command that would hide the cursor moves it to the fold's header: `toggle_fold_at_row` (gutter click), `fold_current_block` and `fold_all` call `move_cursor_to_fold_header()` after `rebuild_visible_rows()`. The header is the nearest displayed line above the cursor in `visible_rows_map`, so with nested folds it is the outermost folded header.
+- Everything else is caught by `App::reveal_cursor()`, the first call in `draw()`: if a folded range hides the cursor's line, it unfolds every such range (nested ones too; other folds stay), rebuilds the row map and scrolls to the cursor. This covers moves that jump to a given line (go to line, find and find next, project search result, go to definition, diff change jumps, `Ctrl+End`, undo/redo, notebook cell jumps) and edits that put the cursor inside a folded block (Enter at the end of a folded header, Backspace at the start of the line after a fold). A new jump needs no fold code. A jump to a folded header itself keeps the fold.
+
+`reveal_cursor()` acts on the focused pane's active tab only: the cursor of the other pane, or of a background tab, moves only while that tab is active.
 
 ## Rendering Pipeline
 
 `draw()` in `ui/mod.rs` builds the frame in layers:
 
 ```
-1. Layout         2-row vertical: main content | status bar (1 row). In slim
-                  mode (`App::slim_mode`, F8, persisted in state.json as
-                  `slim_mode`) the status bar row has height 0 and is not drawn.
-                  There is no top bar.
+1. Layout         2-row vertical: main content | status bar. The status bar's
+                  height is `status_bar::status_bar_rows(app, now)`: 1, or in
+                  slim mode (`App::slim_mode`, F8, persisted in state.json as
+                  `slim_mode`) 0 unless a status message is younger than
+                  `SLIM_MESSAGE_TTL` (3 s). There is no top bar.
 2. Main split     If file tree open: [tree | editor], else [editor]. The first
                   column of the editor column is the draggable divider
                   (`divider_rect`), drawn as the tree's right border in the
@@ -177,11 +186,18 @@ Up and Down (plain or with Shift) are the exception when word wrap is on or the 
                   hints; right: Ln/Col, ● errors ▲ warnings, file format
                   (`Tab::file_format`, e.g. Rust / TOML / TypeScript; more
                   exact than `SyntaxLang`), UTF-8, Wrap. One row, no border.
-                  Not drawn in slim mode, so status messages are not visible
-                  there.
+                  In slim mode it is drawn only while a message is younger
+                  than 3 s (see below).
 8. Overlays       Modals rendered last (on top): menus, prompts, help, etc.
                   Each gets a 1-cell drop shadow (helpers::clear_with_shadow).
 ```
+
+**Messages in slim mode.** `set_status()` stores the message and the time (`App::status_set_at`); there is no severity, so every new message counts. `draw()` asks `status_bar_rows(app, Instant::now())` for the status bar's height. The event loop redraws at least every 100 ms (`event::poll` timeout in `run_app`), so the row returns to the editor about 3 s after the message with no timer or thread. Tests pass their own `now`, or set `status_set_at` in the past. Details:
+
+- The editor rect is one row shorter while the message shows. The mouse uses the rects of the last draw, so the last code row and the status row both hit-test correctly. If the cursor was on the row the status bar takes, `render_editor_pane` scrolls one row (focused pane only) so the cursor's line stays on screen.
+- Turning slim mode on sets no message and clears a pending one (`App::set_slim_mode`): a "Slim mode on" message would keep the status bar on screen as if the key did nothing.
+- `update_status_for_cursor()` runs on every loop pass and sets the diagnostic under the cursor. In slim mode it neither resets the same diagnostic nor replaces another live message: resetting would keep the row forever, while replacing a new action or error status would hide it before the event loop could draw it. The diagnostic appears after the current message's 3 s have elapsed.
+- A pending prompt that is status-only (the quit confirmation) is a message like any other: after 3 s the hint is gone while the prompt still waits for its key. Outside slim mode the same hint leaves after 5 s.
 
 ## LSP Integration
 
