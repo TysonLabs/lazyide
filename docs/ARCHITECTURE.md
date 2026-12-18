@@ -196,7 +196,7 @@ Up and Down (plain or with Shift) are the exception when word wrap is on or the 
 
 - The editor rect is one row shorter while the message shows. The mouse uses the rects of the last draw, so the last code row and the status row both hit-test correctly. If the cursor was on the row the status bar takes, `render_editor_pane` scrolls one row (focused pane only) so the cursor's line stays on screen.
 - Turning slim mode on sets no message and clears a pending one (`App::set_slim_mode`): a "Slim mode on" message would keep the status bar on screen as if the key did nothing.
-- `update_status_for_cursor()` runs on every loop pass and sets the diagnostic under the cursor. In slim mode it does not set a message that is already the status, or the row would never go back. The diagnostic shows for 3 s when the cursor reaches the line, and again after another message replaced it.
+- `update_status_for_cursor()` runs on every loop pass and sets the diagnostic under the cursor. In slim mode it neither resets the same diagnostic nor replaces another live message: resetting would keep the row forever, while replacing a new action or error status would hide it before the event loop could draw it. The diagnostic appears after the current message's 3 s have elapsed.
 - A pending prompt that is status-only (the quit confirmation) is a message like any other: after 3 s the hint is gone while the prompt still waits for its key. Outside slim mode the same hint leaves after 5 s.
 
 ## LSP Integration

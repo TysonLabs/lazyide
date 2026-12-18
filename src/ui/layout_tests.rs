@@ -783,6 +783,38 @@ fn slim_mode_message_row_does_not_cover_the_cursor_line() {
 }
 
 #[test]
+fn slim_mode_message_row_keeps_horizontal_split_cursor_visible() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.files_view_open = false;
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.split_pane(SplitDirection::Horizontal);
+    app.focus_other_pane();
+    app.open_file(app.root.join("b.rs")).expect("open");
+    app.slim_mode = true;
+    app.status.clear();
+
+    let rows = screen(&mut app);
+    let before_height = app.editor_rect.height;
+    let last_code_row = app.editor_rect.bottom() - 1;
+    let line_text = rows[last_code_row as usize].clone();
+    let x = col_of(&line_text, "// b", app.editor_rect.x);
+    click(&mut app, x, last_code_row);
+    let cursor_row = cursor(&app).0;
+
+    app.set_status("Saved a.rs");
+    let rows = screen(&mut app);
+    assert_eq!(before_height, app.editor_rect.height + 1);
+    assert!(
+        (app.editor_rect.y..app.editor_rect.bottom())
+            .any(|y| rows[y as usize].contains(&format!("// b{}", cursor_row + 1))),
+        "cursor line {} is not visible in {:?}",
+        cursor_row + 1,
+        app.editor_rect
+    );
+}
+
+#[test]
 fn turning_slim_mode_on_shows_no_message_and_off_shows_one() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut app = project(tmp.path(), "demo");
@@ -827,10 +859,61 @@ fn slim_mode_shows_a_diagnostic_under_the_cursor_once() {
     assert_eq!(app.status_set_at, Some(old));
     let rows = screen(&mut app);
     assert!(rows[31].contains("let x31 = 31;"), "{}", rows[31]);
-    // Another message replaced it: the diagnostic shows again.
+    // Another message gets its own three seconds before the diagnostic shows
+    // again; otherwise the event loop would replace it before drawing it.
     app.set_status("Saved a.rs");
+    app.update_status_for_cursor();
+    assert_eq!(app.status, "Saved a.rs");
+    app.status_set_at = Some(old);
     app.update_status_for_cursor();
     assert_eq!(app.status, "[error] broken");
     let rows = screen(&mut app);
     assert!(rows[31].contains("[error] broken"), "{}", rows[31]);
+}
+
+#[test]
+fn slim_mode_diagnostic_does_not_hide_a_new_action_error_before_draw() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.focus = Focus::Editor;
+    app.slim_mode = true;
+    app.active_tab_mut().expect("tab").diagnostics = vec![LspDiagnostic {
+        line: 1,
+        severity: "error".to_string(),
+        message: "broken".to_string(),
+    }];
+
+    // `run_app` sets an action error after a draw, then calls the diagnostic
+    // updater before the next draw. The action error must survive that pass.
+    app.set_status("Action failed: Permission denied");
+    let set_at = app.status_set_at;
+    app.update_status_for_cursor();
+    assert_eq!(app.status, "Action failed: Permission denied");
+    assert_eq!(app.status_set_at, set_at);
+    let rows = screen(&mut app);
+    assert!(
+        rows[31].contains("Action failed: Permission denied"),
+        "{}",
+        rows[31]
+    );
+}
+
+#[test]
+fn slim_mode_without_a_new_message_does_not_scroll_to_the_cursor() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut app = project(tmp.path(), "demo");
+    app.open_file(app.root.join("a.rs")).expect("open");
+    app.slim_mode = true;
+    app.status.clear();
+    screen(&mut app);
+    // The cursor is one row below the screen (as after a wheel scroll). The
+    // editor did not lose a row, so the view must stay.
+    let height = app.editor_inner_rect().height;
+    app.active_tab_mut()
+        .expect("tab")
+        .editor
+        .move_cursor(ratatui_textarea::CursorMove::Jump(height, 0));
+    screen(&mut app);
+    assert_eq!(app.active_tab().expect("tab").editor_scroll_row, 0);
 }

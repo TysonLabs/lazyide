@@ -27,6 +27,7 @@ use crate::syntax::SyntaxLang;
 use crate::tab::{FoldRange, Tab};
 use crate::theme::{Theme, load_themes};
 use crate::types::{CommandAction, Focus, PendingAction, PromptMode, PromptState};
+use crate::ui::status_bar_rows;
 use crate::util::{
     command_action_label, compute_git_change_summary, compute_git_file_statuses,
     compute_tab_fold_ranges, detect_git_branch, relative_path, spawn_git_refresh, text_to_lines,
@@ -686,10 +687,15 @@ impl App {
             let cursor_row = tab.editor.cursor().0;
             if let Some(diag) = tab.diagnostics.iter().find(|d| d.line == cursor_row + 1) {
                 let message = format!("[{}] {}", diag.severity, diag.message);
-                // This runs before every draw. In slim mode a message that is
-                // set again would keep the status bar row on screen for good.
-                if self.slim_mode && self.status == message {
-                    return;
+                if self.slim_mode {
+                    // This runs before every draw. Repeating the diagnostic
+                    // would keep the row on screen forever, while replacing a
+                    // newer action/error message would prevent that message
+                    // from ever being drawn by the event loop.
+                    let message_shown = status_bar_rows(self, Instant::now()) > 0;
+                    if self.status == message || message_shown {
+                        return;
+                    }
                 }
                 self.set_status(message);
             }

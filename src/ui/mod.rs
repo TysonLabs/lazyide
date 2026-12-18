@@ -8,6 +8,8 @@ mod layout_tests;
 mod overlays;
 mod status_bar;
 
+pub(crate) use status_bar::status_bar_rows;
+
 #[cfg(test)]
 pub(crate) use helpers::centered_rect;
 
@@ -113,7 +115,6 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         (None, main_area)
     };
     app.tree_rect = tree_area.unwrap_or_default();
-    app.editor_rect = editor_area;
 
     // The tree's border shows focus; the editor has no border.
     let tree_border = if app.focus == Focus::Tree && app.files_view_open {
