@@ -51,7 +51,8 @@ pub fn run() -> io::Result<()> {
         println!("Usage: lazyide [OPTIONS] [PATH] [FILE2] [-vsplit]");
         println!();
         println!("Arguments:");
-        println!("  [PATH]    File or directory to open (default: current directory)");
+        println!("  [PATH]    File or directory to open (default: untitled buffer)");
+        println!("            Use lazyide . to open the current directory");
         println!("  [FILE2]   Optional second file, opened in another tab (maximum: 2 files)");
         println!();
         println!("Options:");
@@ -202,6 +203,10 @@ fn startup_app(paths: &[&Path], vsplit: bool, cwd: &Path) -> io::Result<App> {
         files.push(second);
     }
     let mut app = App::new(root)?;
+    if paths.is_empty() {
+        app.files_view_open = false;
+        app.open_untitled_buffer();
+    }
     for file in files {
         // Reuse normal tabs, syntax, notebook projection, and recovery handling.
         let before = app.tabs.len();

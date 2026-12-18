@@ -72,13 +72,20 @@ impl App {
                     return Ok(());
                 }
                 let mode = prompt.mode.clone();
-                self.prompt = None;
+                // Keep the filename and untitled buffer intact on save errors.
+                if !matches!(mode, PromptMode::SaveUntitled { .. }) {
+                    self.prompt = None;
+                }
                 self.apply_prompt(mode, value)?;
             }
             (_, KeyCode::Backspace) => {
                 if prompt.cursor > 0 {
-                    prompt.value.remove(prompt.cursor - 1);
-                    prompt.cursor -= 1;
+                    let previous = prompt.value[..prompt.cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(i, _)| i);
+                    prompt.value.drain(previous..prompt.cursor);
+                    prompt.cursor = previous;
                 }
             }
             (_, KeyCode::Delete) => {
@@ -88,12 +95,18 @@ impl App {
             }
             (_, KeyCode::Left) => {
                 if prompt.cursor > 0 {
-                    prompt.cursor -= 1;
+                    prompt.cursor = prompt.value[..prompt.cursor]
+                        .char_indices()
+                        .next_back()
+                        .map_or(0, |(i, _)| i);
                 }
             }
             (_, KeyCode::Right) => {
                 if prompt.cursor < prompt.value.len() {
-                    prompt.cursor += 1;
+                    prompt.cursor += prompt.value[prompt.cursor..]
+                        .chars()
+                        .next()
+                        .map_or(0, char::len_utf8);
                 }
             }
             (_, KeyCode::Home) => {
@@ -104,7 +117,7 @@ impl App {
             }
             (_, KeyCode::Char(c)) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 prompt.value.insert(prompt.cursor, c);
-                prompt.cursor += 1;
+                prompt.cursor += c.len_utf8();
             }
             _ => {}
         }
@@ -347,7 +360,7 @@ impl App {
         Ok(())
     }
     pub(crate) fn handle_editor_key(&mut self, key: KeyEvent) -> io::Result<()> {
-        if self.open_path().is_none() {
+        if self.active_tab().is_none() {
             self.focus = Focus::Tree;
             self.set_status("No file open. Focus returned to files.");
             return Ok(());

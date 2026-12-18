@@ -37,6 +37,8 @@ mod panes;
 #[cfg(test)]
 mod reopen_tests;
 mod search;
+#[cfg(test)]
+mod untitled_tests;
 
 pub(crate) struct ContextMenuState {
     pub(crate) open: bool,

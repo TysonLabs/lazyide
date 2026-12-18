@@ -9,12 +9,13 @@ fn startup_app(path: Option<&Path>, cwd: &Path) -> std::io::Result<crate::app::A
 }
 
 #[test]
-fn no_argument_and_directory_arguments_keep_directory_startup() {
+fn no_argument_opens_untitled_while_explicit_directories_open_projects() {
     let dir = tempfile::tempdir().unwrap();
     let child = dir.path().join("project");
     fs::create_dir(&child).unwrap();
     for (argument, expected) in [
         (None, dir.path()),
+        (Some(Path::new(".")), dir.path()),
         (Some(Path::new("project")), child.as_path()),
         (Some(child.as_path()), child.as_path()),
     ] {
@@ -23,8 +24,17 @@ fn no_argument_and_directory_arguments_keep_directory_startup() {
         assert!(file.is_none());
         let app = startup_app(argument, dir.path()).unwrap();
         assert_eq!(app.root, expected);
-        assert!(app.tabs.is_empty());
-        assert_eq!(app.focus, Focus::Tree);
+        if argument.is_none() {
+            assert_eq!(app.tabs.len(), 1);
+            assert!(app.active_tab().unwrap().untitled);
+            assert_eq!(app.focus, Focus::Editor);
+            assert!(!app.files_view_open);
+            assert!(app.open_path().is_none());
+        } else {
+            assert!(app.tabs.is_empty());
+            assert_eq!(app.focus, Focus::Tree);
+            assert!(app.files_view_open);
+        }
     }
 }
 

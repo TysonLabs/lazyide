@@ -16,7 +16,7 @@ const NOTEBOOK_SEARCH_CAP: usize = 500;
 
 impl App {
     pub(crate) fn search_in_open_file(&mut self, query: &str) {
-        if self.open_path().is_none() {
+        if self.active_tab().is_none() {
             self.set_status("Open a file first");
             return;
         }
@@ -43,7 +43,7 @@ impl App {
     }
 
     pub(crate) fn replace_in_open_file(&mut self, search: &str, replacement: &str) {
-        if self.open_path().is_none() {
+        if self.active_tab().is_none() {
             self.set_status("Open a file first");
             return;
         }

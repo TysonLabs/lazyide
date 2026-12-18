@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{
 };
 
 use crate::keybinds::KeyScope;
-use crate::types::{Focus, PendingAction};
+use crate::types::{Focus, PendingAction, PromptMode, SAVE_AS_PREFIX};
 use crate::util::{inside, to_u16_saturating};
 
 impl App {
@@ -68,12 +68,12 @@ impl App {
         // Non-remappable keys
         match (key.modifiers, key.code) {
             (_, KeyCode::Esc) => {
-                if self.open_path().is_some() && self.is_dirty() {
+                if self.active_tab().is_some() && self.is_dirty() {
                     self.pending = PendingAction::ClosePrompt;
                     self.set_status("Unsaved changes: Enter save+close | Esc discard | C cancel");
                     return Ok(());
                 }
-                if self.focus == Focus::Editor && self.open_path().is_some() {
+                if self.focus == Focus::Editor && self.active_tab().is_some() {
                     self.close_file();
                     return Ok(());
                 }
@@ -162,9 +162,28 @@ impl App {
             if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
                 // If prompt is open and click is inside the input area, move cursor
                 if self.prompt.is_some() && inside(mouse.column, mouse.row, self.prompt_rect) {
-                    let inner_x = mouse.column.saturating_sub(self.prompt_rect.x + 1) as usize;
                     if let Some(prompt) = self.prompt.as_mut() {
-                        prompt.cursor = inner_x.min(prompt.value.len());
+                        use unicode_width::UnicodeWidthChar;
+                        let prefix = if matches!(prompt.mode, PromptMode::SaveUntitled { .. }) {
+                            SAVE_AS_PREFIX.len() as u16
+                        } else {
+                            1
+                        };
+                        let width = self.prompt_rect.width.saturating_sub(prefix + 1);
+                        let col = usize::from(
+                            mouse
+                                .column
+                                .saturating_sub(self.prompt_rect.x.saturating_add(prefix)),
+                        ) + prompt.input_scroll(width);
+                        let mut used = 0;
+                        prompt.cursor = prompt.value.len();
+                        for (index, ch) in prompt.value.char_indices() {
+                            if used >= col {
+                                prompt.cursor = index;
+                                break;
+                            }
+                            used += ch.width().unwrap_or(0);
+                        }
                     }
                     return Ok(());
                 }

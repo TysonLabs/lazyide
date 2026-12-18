@@ -6,7 +6,8 @@
 git clone https://github.com/TysonLabs/lazyide.git
 cd lazyide
 cargo build && cargo test
-cargo run  # opens current directory
+cargo run       # opens an untitled temporary buffer
+cargo run -- .  # opens current directory
 ```
 
 Requires Rust 2024 edition. Optional: `rust-analyzer` (LSP), `ripgrep` (project search), `git` (branch display). Run `cargo run -- --setup` to detect and install these.

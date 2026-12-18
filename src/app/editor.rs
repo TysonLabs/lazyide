@@ -1,7 +1,7 @@
 use super::App;
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,10 +15,12 @@ use crate::keybinds::{KeyAction, KeyScope};
 use crate::notebook;
 use crate::persistence::{autosave_path_for, nbtokens_path_for};
 use crate::tab::{Tab, tab_syntax_lang};
-use crate::types::{EditorContextAction, Focus, PendingAction, SaveOutcome};
+use crate::types::{
+    EditorContextAction, Focus, PendingAction, PromptMode, PromptState, SaveOutcome,
+};
 use crate::util::{
     compute_git_line_status, compute_tab_fold_ranges, editor_context_actions, inside,
-    leading_indent_bytes, relative_path, text_to_lines, to_u16_saturating,
+    leading_indent_bytes, normalize_lexically, relative_path, text_to_lines, to_u16_saturating,
 };
 
 impl App {
@@ -272,6 +274,12 @@ impl App {
         if text.is_empty() {
             return;
         }
+        if let Some(prompt) = self.prompt.as_mut() {
+            let text = text.replace(['\r', '\n'], "");
+            prompt.value.insert_str(prompt.cursor, &text);
+            prompt.cursor += text.len();
+            return;
+        }
         if self.active_tab_mut().is_none() {
             return;
         }
@@ -305,6 +313,79 @@ impl App {
         } else {
             self.set_status("Clipboard empty");
         }
+    }
+
+    pub(crate) fn open_untitled_buffer(&mut self) {
+        let mut tab = Tab {
+            untitled: true,
+            visible_rows_map: vec![0],
+            visible_row_starts: vec![0],
+            visible_row_ends: vec![0],
+            ..Tab::default()
+        };
+        tab.editor
+            .set_cursor_line_style(Style::default().bg(self.active_theme().bg_alt));
+        tab.editor
+            .set_selection_style(Style::default().bg(self.active_theme().selection));
+        self.tabs.push(tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.focus = Focus::Editor;
+        self.completion.reset();
+    }
+
+    pub(crate) fn save_untitled_as(&mut self, name: String, then_close: bool) -> io::Result<()> {
+        let tab = self
+            .active_tab()
+            .filter(|tab| tab.untitled)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "No untitled buffer to save")
+            })?;
+        if name.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Name cannot be empty",
+            ));
+        }
+        let mut content = tab.editor.lines().join("\n");
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+        let path = self.root.join(name);
+        if self.all_tabs().any(|tab| {
+            !tab.untitled && normalize_lexically(&tab.path) == normalize_lexically(&path)
+        }) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "File is already open in another tab",
+            ));
+        }
+        // Never silently overwrite an existing file on a buffer's first save.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|err| {
+                io::Error::new(err.kind(), format!("Cannot save {}: {err}", path.display()))
+            })?;
+        if let Err(err) = file.write_all(content.as_bytes()) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(err);
+        }
+        let tab = self.active_tab_mut().expect("untitled tab remains active");
+        tab.path = path.clone();
+        tab.untitled = false;
+        tab.dirty = false;
+        tab.open_disk_snapshot = Some(content);
+        tab.git_line_status = vec![crate::tab::GitLineStatus::None; tab.editor.lines().len()];
+        self.prompt = None;
+        self.recompute_folds();
+        self.ensure_lsp_for_path(&path);
+        self.after_save(&path);
+        if then_close {
+            self.close_file();
+        }
+        Ok(())
     }
 
     pub(crate) fn open_file(&mut self, path: PathBuf) -> io::Result<()> {
@@ -385,6 +466,7 @@ impl App {
             compute_git_line_status(&self.root, &path, ta.lines().len(), notebook.is_some());
 
         let tab = Tab {
+            untitled: false,
             path: path.clone(),
             is_preview: as_preview,
             editor: ta,
@@ -449,6 +531,15 @@ impl App {
             self.set_status("No file open");
             return Ok(SaveOutcome::Failed);
         };
+        if tab.untitled {
+            self.prompt = Some(PromptState {
+                title: "Save as".to_string(),
+                value: String::new(),
+                cursor: 0,
+                mode: PromptMode::SaveUntitled { then_close: false },
+            });
+            return Ok(SaveOutcome::Deferred);
+        }
         let path = tab.path.clone();
         if tab.is_notebook() {
             let outcome = self.save_notebook()?;
@@ -496,6 +587,13 @@ impl App {
                 if let PendingAction::NotebookReformat { then_close } = &mut self.pending {
                     *then_close = true;
                 }
+                if let Some(PromptState {
+                    mode: PromptMode::SaveUntitled { then_close },
+                    ..
+                }) = self.prompt.as_mut()
+                {
+                    *then_close = true;
+                }
             }
             SaveOutcome::Failed => {}
         }
@@ -528,6 +626,10 @@ impl App {
         let Some(tab) = self.tabs.get(idx) else {
             return;
         };
+        if tab.untitled {
+            self.close_tab_without_history(idx);
+            return;
+        }
         let path = tab.path.clone();
         self.closed_files.retain(|closed| closed != &path);
         self.closed_files.push(path);
@@ -553,14 +655,18 @@ impl App {
             );
         }
         // Clear autosave (unless it is a kept other-view autosave)
-        if !self.tabs[idx].keep_autosave {
+        if !self.tabs[idx].untitled && !self.tabs[idx].keep_autosave {
             let _ = fs::remove_file(autosave_path_for(&self.tabs[idx].path));
             let _ = fs::remove_file(nbtokens_path_for(&self.tabs[idx].path));
         }
         self.tabs.remove(idx);
         if self.tabs.is_empty() {
             self.active_tab = 0;
-            self.focus = Focus::Tree;
+            self.focus = if self.files_view_open {
+                Focus::Tree
+            } else {
+                Focus::Editor
+            };
             self.completion.reset();
             self.set_status("Closed file");
         } else {

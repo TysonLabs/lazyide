@@ -475,6 +475,7 @@ impl App {
 
     pub(crate) fn apply_prompt(&mut self, mode: PromptMode, value: String) -> io::Result<()> {
         match mode {
+            PromptMode::SaveUntitled { then_close } => self.save_untitled_as(value, then_close)?,
             PromptMode::NewFile { parent } => {
                 let name = match self.sanitize_entry_name(&value) {
                     Ok(name) => name,

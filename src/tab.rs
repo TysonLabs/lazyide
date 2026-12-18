@@ -50,7 +50,10 @@ pub(crate) struct FoldRange {
     pub(crate) end_line: usize,
 }
 
+#[derive(Default)]
 pub(crate) struct Tab {
+    /// Untitled buffers have no disk path; `path` stays empty until first save.
+    pub(crate) untitled: bool,
     pub(crate) path: PathBuf,
     pub(crate) is_preview: bool,
     pub(crate) editor: TextArea<'static>,

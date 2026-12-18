@@ -24,7 +24,7 @@ pub(crate) enum PendingAction {
 pub(crate) enum SaveOutcome {
     /// The buffer was written to disk.
     Saved,
-    /// Nothing was written yet; a prompt (`PendingAction::NotebookReformat`) asks first.
+    /// Nothing was written yet; a filename or notebook-reformat prompt asks first.
     Deferred,
     /// Nothing was written (no file open, or the buffer could not be saved); the status says why.
     Failed,
@@ -32,6 +32,7 @@ pub(crate) enum SaveOutcome {
 
 #[derive(Debug, Clone)]
 pub(crate) enum PromptMode {
+    SaveUntitled { then_close: bool },
     NewFile { parent: PathBuf },
     NewFolder { parent: PathBuf },
     Rename { target: PathBuf },
@@ -79,12 +80,29 @@ pub(crate) enum CommandAction {
     NotebookStopRun,
 }
 
+pub(crate) const SAVE_AS_PREFIX: &str = "[Save as: ";
+
 #[derive(Debug, Clone)]
 pub(crate) struct PromptState {
     pub(crate) title: String,
     pub(crate) value: String,
     pub(crate) cursor: usize,
     pub(crate) mode: PromptMode,
+}
+
+impl PromptState {
+    pub(crate) fn input_scroll(&self, width: u16) -> usize {
+        if matches!(self.mode, PromptMode::SaveUntitled { .. }) {
+            use unicode_width::UnicodeWidthStr;
+            self.value
+                .get(..self.cursor)
+                .unwrap_or(&self.value)
+                .width()
+                .saturating_sub(usize::from(width.saturating_sub(1)))
+        } else {
+            0
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
