@@ -64,7 +64,17 @@ pub(crate) fn render_status_bar(app: &mut App, frame: &mut Frame<'_>, area: Rect
         area.width.saturating_sub(width),
         area.height,
     );
-    if !app.slim_mode || message_live(app, Instant::now(), SLIM_MESSAGE_TTL) {
+    if message_live(app, Instant::now(), STATUS_MESSAGE_TTL) {
+        // A save error or hint about the typed name must stay readable: give
+        // it the whole row beside the field instead of the side segments.
+        let theme = app.active_theme();
+        let text = fit_center(&app.status, usize::from(remainder.width.saturating_sub(1)));
+        frame.render_widget(
+            Paragraph::new(format!(" {text}"))
+                .style(Style::default().fg(theme.accent_secondary).bg(theme.bg_alt)),
+            remainder,
+        );
+    } else if !app.slim_mode || message_live(app, Instant::now(), SLIM_MESSAGE_TTL) {
         render_status_contents(app, frame, remainder);
     } else {
         frame.render_widget(

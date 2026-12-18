@@ -426,3 +426,30 @@ fn keys_after_closing_last_buffer_do_not_drive_the_hidden_files_tree() {
     assert_eq!(app.focus, Focus::Editor);
     assert!(app.status.contains("Ctrl+B"));
 }
+
+#[test]
+fn failed_save_error_is_readable_beside_the_filename_field_at_80_columns() {
+    let (dir, mut app) = setup();
+    fs::write(dir.path().join("taken.md"), "x").unwrap();
+    save_prompt(&mut app);
+    app.handle_paste("taken.md".into());
+    // The event loop reports an action error as a status message.
+    let err = enter(&mut app).unwrap_err();
+    app.set_status(format!("Action failed: {err}"));
+    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    draw(&mut app, &mut term);
+    let buf = term.backend().buffer().clone();
+    let row: String = (0..80).map(|x| buf[(x, 23)].symbol().to_string()).collect();
+    assert!(row.contains("Save as:"), "{row}");
+    assert!(row.contains("File exists"), "{row}");
+}
+
+#[test]
+fn surrounding_spaces_in_the_typed_name_are_not_saved() {
+    let (dir, mut app) = setup();
+    save_prompt(&mut app);
+    app.handle_paste("  notes.md ".into());
+    enter(&mut app).unwrap();
+    assert!(dir.path().join("notes.md").is_file());
+    assert_eq!(app.active_tab().unwrap().path, dir.path().join("notes.md"));
+}
