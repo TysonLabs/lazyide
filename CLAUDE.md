@@ -75,6 +75,7 @@ Core model remains the same:
 ## Editor Features
 
 - **Gutter line selection** — click the gutter to select a line, drag to select multiple lines
+- **Resizable gutter** — drag the gutter line (`│`) to resize; `editor_gutter_width` in `state.json`. Never use a fixed gutter width: `App::gutter_layout()` gives (width, line-number width, markers shown) for the focused pane's file, and a narrow gutter has no fold marker cells
 - **Cut line** — Ctrl+K cuts the entire current line
 - **Auto-pair insertion** — automatically pairs `()`, `[]`, `{}`, `""`, `''`
 - **Bracketed paste** — multi-line paste without auto-pair doubling
@@ -95,7 +96,9 @@ Core model remains the same:
 
 ```
 INLINE_GHOST_MIN_PREFIX: 3      // Min chars before showing inline completion
-EDITOR_GUTTER_WIDTH: 11         // Line number + fold marker gutter width
+DEFAULT_GUTTER_WIDTH: 11        // Line numbers + markers + separator, until the user drags it
+MIN_GUTTER_WIDTH: 4              // Drag limits; gutter_layout() also fits the digits
+MAX_GUTTER_WIDTH: 20
 MIN_FILES_PANE_WIDTH: 18
 MIN_EDITOR_PANE_WIDTH: 28
 FS_REFRESH_DEBOUNCE_MS: 120

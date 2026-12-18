@@ -38,6 +38,7 @@ fn setup(
     app.word_wrap = word_wrap;
     app.minimap_enabled = false;
     app.files_view_open = false;
+    app.editor_gutter_width = App::DEFAULT_GUTTER_WIDTH;
     let mut term = Terminal::new(TestBackend::new(width, 30)).expect("terminal");
     draw(&mut app, &mut term);
     app.rebuild_visible_rows();
@@ -59,9 +60,9 @@ fn text_in(term: &Terminal<TestBackend>, area: Rect, y: u16) -> String {
 fn code_row(app: &App, term: &Terminal<TestBackend>, row: u16) -> String {
     let inner = app.editor_inner_rect();
     let code = Rect::new(
-        inner.x + App::EDITOR_GUTTER_WIDTH,
+        inner.x + app.gutter_width(),
         inner.y,
-        inner.width - App::EDITOR_GUTTER_WIDTH,
+        inner.width - app.gutter_width(),
         inner.height,
     );
     text_in(term, code, inner.y + row)
@@ -182,7 +183,7 @@ fn marker_stays_visible_on_a_long_header_at_any_horizontal_scroll() {
     let row = code_row(&app, &term, 0);
     assert!(row.contains("argument: usize, ) { ... }"), "{row:?}");
     let inner = app.editor_inner_rect();
-    let brace_x = row.find("{ ... }").unwrap() as u16 + inner.x + App::EDITOR_GUTTER_WIDTH;
+    let brace_x = row.find("{ ... }").unwrap() as u16 + inner.x + app.gutter_width();
     term.backend_mut()
         .assert_cursor_position((brace_x + 1, inner.y));
     // The header text is cut, not the marker, when both do not fit.
@@ -218,10 +219,10 @@ fn marker_follows_the_last_wrapped_row_of_a_long_header() {
 
 #[test]
 fn marker_is_cut_to_a_very_narrow_editor() {
-    let (_dir, mut app, mut term) = setup("rs", &BLOCK, false, 18);
+    let (_dir, mut app, mut term) = setup("rs", &BLOCK, false, 12);
     app.toggle_fold_at_row(0);
     draw(&mut app, &mut term);
-    let text_cols = (app.editor_inner_rect().width - App::EDITOR_GUTTER_WIDTH) as usize;
+    let text_cols = (app.editor_inner_rect().width - app.gutter_width()) as usize;
     assert!((1..7).contains(&text_cols), "{text_cols}");
     assert_eq!(code_row(&app, &term, 0), "{ ... }"[..text_cols]);
 }

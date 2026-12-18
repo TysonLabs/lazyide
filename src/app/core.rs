@@ -35,7 +35,9 @@ use crate::util::{
 
 impl App {
     pub(crate) const INLINE_GHOST_MIN_PREFIX: usize = 3;
-    pub(crate) const EDITOR_GUTTER_WIDTH: u16 = 11;
+    pub(crate) const DEFAULT_GUTTER_WIDTH: u16 = 11;
+    pub(crate) const MIN_GUTTER_WIDTH: u16 = 4;
+    pub(crate) const MAX_GUTTER_WIDTH: u16 = 20;
     pub(crate) const MIN_FILES_PANE_WIDTH: u16 = 18;
     pub(crate) const MIN_EDITOR_PANE_WIDTH: u16 = 28;
     pub(crate) const FS_REFRESH_DEBOUNCE_MS: u64 = 120;
@@ -118,6 +120,9 @@ impl App {
             editor_dragging: false,
             editor_drag_anchor: None,
             gutter_drag_anchor: None,
+            editor_gutter_width: Self::DEFAULT_GUTTER_WIDTH,
+            gutter_resizing: None,
+            mouse_pos: None,
             search_results: SearchResultsState {
                 open: false,
                 query: String::new(),
@@ -426,6 +431,9 @@ impl App {
         if let Some(width) = saved.files_pane_width {
             self.files_pane_width = width.max(Self::MIN_FILES_PANE_WIDTH);
         }
+        if let Some(width) = saved.editor_gutter_width {
+            self.editor_gutter_width = width;
+        }
         if let Some(idx) = self
             .themes
             .iter()
@@ -441,6 +449,7 @@ impl App {
         PersistedState {
             theme_name: self.active_theme().name.clone(),
             files_pane_width: Some(self.files_pane_width),
+            editor_gutter_width: Some(self.editor_gutter_width),
             word_wrap: Some(self.word_wrap),
             minimap: Some(self.minimap_enabled),
             slim_mode: Some(self.slim_mode),
@@ -884,6 +893,37 @@ impl App {
         )
     }
 
+    /// Gutter of the focused pane: (total width, line-number width, markers
+    /// shown). The total is the saved width, limited to half the pane and to
+    /// `MAX_GUTTER_WIDTH`, but never less than the file's largest line number
+    /// plus one padding cell and the 2-cell separator. The fold, diagnostic
+    /// and git markers (4 cells) are shown when they fit next to the digits.
+    pub(crate) fn gutter_layout(&self) -> (u16, u16, bool) {
+        let lines = self.active_tab().map_or(1, |t| t.editor.lines().len());
+        let digits = lines.max(1).ilog10() as u16 + 1;
+        let max = Self::MAX_GUTTER_WIDTH.min(self.editor_inner_rect().width / 2);
+        let width = self.editor_gutter_width.min(max).max(digits + 3);
+        let markers = width >= digits + 6;
+        (width, width - if markers { 6 } else { 2 }, markers)
+    }
+
+    pub(crate) fn gutter_width(&self) -> u16 {
+        self.gutter_layout().0
+    }
+
+    /// Move the gutter line to screen column `column` (a gutter drag).
+    pub(crate) fn drag_gutter_to(&mut self, column: u16) {
+        let desired = column.saturating_sub(self.editor_inner_rect().x) + 2;
+        self.editor_gutter_width = desired.clamp(Self::MIN_GUTTER_WIDTH, Self::MAX_GUTTER_WIDTH);
+    }
+
+    /// End a gutter drag. Returns true when the width changed and must be saved.
+    pub(crate) fn end_gutter_resize(&mut self) -> bool {
+        self.gutter_resizing
+            .take()
+            .is_some_and(|start| start != self.editor_gutter_width)
+    }
+
     /// The minimap is drawn when enabled and the pane is wide enough.
     pub(crate) fn minimap_shown(&self) -> bool {
         self.minimap_enabled && self.editor_rect.width >= MINIMAP_MIN_PANE_WIDTH
@@ -950,7 +990,7 @@ impl App {
 
     fn editor_wrap_width_chars(&self) -> usize {
         let inner_width = self.editor_inner_rect().width;
-        let content_width = inner_width.saturating_sub(Self::EDITOR_GUTTER_WIDTH);
+        let content_width = inner_width.saturating_sub(self.gutter_width());
         if content_width == 0 {
             usize::MAX
         } else {
@@ -1311,7 +1351,7 @@ mod tests {
         app.open_file(file).expect("open");
         app.word_wrap = true;
         // Simulate a narrow editor (wrap_width ~ 10 chars)
-        app.editor_rect = Rect::new(0, 0, 22, 20); // 22 - 2 border - 2 padding - 11 gutter = 7 content columns
+        app.editor_rect = Rect::new(0, 0, 22, 20); // 21 inner columns - 11 gutter = 10 content columns
         app.rebuild_visible_rows();
         let tab = app.active_tab().expect("tab");
         // The long line should produce multiple segments (source row 0 appears more than once)

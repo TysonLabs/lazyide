@@ -19,9 +19,9 @@ use crate::keybinds::{KeyAction, KeyBindings, KeyScope};
 use crate::persistence::PersistedState;
 use crate::types::Focus;
 
-const W: u16 = 110;
-const H: u16 = 32;
-const TREE_W: u16 = 30;
+pub(super) const W: u16 = 110;
+pub(super) const H: u16 = 32;
+pub(super) const TREE_W: u16 = 30;
 
 /// 200 lines: `fn main() {`, 198 `let` lines, `}`.
 fn long_rust() -> String {
@@ -36,7 +36,7 @@ fn long_rust() -> String {
 /// A project folder `name` with `a.rs` (200 lines), `b.rs` and `sub/c.rs`.
 /// Settings the developer's own `state.json` and `keybinds.json` may have
 /// changed are reset.
-fn project(parent: &Path, name: &str) -> App {
+pub(super) fn project(parent: &Path, name: &str) -> App {
     let root = parent.join(name);
     fs::create_dir_all(root.join("sub")).expect("mkdir");
     fs::write(root.join("a.rs"), long_rust()).expect("write");
@@ -51,10 +51,11 @@ fn project(parent: &Path, name: &str) -> App {
     app.word_wrap = false;
     app.files_view_open = true;
     app.files_pane_width = TREE_W;
+    app.editor_gutter_width = App::DEFAULT_GUTTER_WIDTH;
     app
 }
 
-fn cells_at(app: &mut App, w: u16, h: u16) -> Vec<Vec<String>> {
+pub(super) fn cells_at(app: &mut App, w: u16, h: u16) -> Vec<Vec<String>> {
     let mut term = Terminal::new(TestBackend::new(w, h)).expect("terminal");
     term.draw(|f| crate::ui::draw(app, f)).expect("draw");
     let buf = term.backend().buffer();
@@ -63,12 +64,12 @@ fn cells_at(app: &mut App, w: u16, h: u16) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn screen(app: &mut App) -> Vec<String> {
+pub(super) fn screen(app: &mut App) -> Vec<String> {
     cells_at(app, W, H).iter().map(|r| r.concat()).collect()
 }
 
 /// Screen column of `needle` in `row`, searching from column `from`.
-fn col_of(row: &str, needle: &str, from: u16) -> u16 {
+pub(super) fn col_of(row: &str, needle: &str, from: u16) -> u16 {
     let chars: Vec<char> = row.chars().collect();
     let tail: String = chars[from as usize..].iter().collect();
     let byte = tail
@@ -89,7 +90,7 @@ fn row_of(rows: &[String], needle: &str, from: u16) -> u16 {
         .unwrap_or_else(|| panic!("{needle:?} not on screen")) as u16
 }
 
-fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
+pub(super) fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
     app.handle_mouse(MouseEvent {
         kind,
         column,
@@ -99,12 +100,12 @@ fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) {
     .expect("mouse");
 }
 
-fn click(app: &mut App, column: u16, row: u16) {
+pub(super) fn click(app: &mut App, column: u16, row: u16) {
     mouse(app, MouseEventKind::Down(MouseButton::Left), column, row);
     mouse(app, MouseEventKind::Up(MouseButton::Left), column, row);
 }
 
-fn cursor(app: &App) -> (usize, usize) {
+pub(super) fn cursor(app: &App) -> (usize, usize) {
     app.active_tab().expect("tab").editor.cursor()
 }
 

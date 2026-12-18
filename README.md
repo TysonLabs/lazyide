@@ -101,6 +101,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
 - **Tabbed editing** — dedicated tab row, preview tabs, sticky tabs, dirty indicators
 - **Split panes** — two editor panes side by side or stacked, each with its own tab group; move tabs between them, drag the divider
+- **Resizable gutter** — drag the line between the line numbers and the code to make the gutter wider or narrower (4 to 20 columns). A `↔` handle shows on that line under the pointer. A narrow gutter shows only the line numbers and hides the fold, diagnostic and git markers; folding by key still works. The gutter never cuts off a line number. The width is saved between sessions and applies to both panes of a split
 - **Minimap** — condensed file overview at the editor's right edge with the viewport highlighted and `...` on rows with a folded block; click or drag to scroll, `Alt+I` to toggle
 - **Status bar** — one row: focus mode, git branch with +/- counts, file breadcrumbs, cursor position, file format (`Rust`, `Markdown`, `JSON`, `TOML`, `TypeScript`, …), diagnostic counts; on a notebook tab, the cursor's cell (see *Notebook commands*)
 - **File tree** — folders-first sorting, expand/collapse, context menus, resizable divider. The header shows the project folder name (shortened with `…` when the pane is narrow) and the `[+]` `[-]` buttons that expand or collapse all folders. A rename that switches an open tab between notebook view and plain text (adding `.ipynb` to a file, or removing it from a notebook shown as cells) reopens that tab; if the tab has unsaved changes, the rename is refused ("Save x.py before renaming"). An `.ipynb` file shown as raw JSON keeps its tab when renamed
@@ -240,6 +241,7 @@ These work on a notebook shown as cells. On any other tab the keys do what they 
 - Click + drag in editor to select text
 - Right-click editor for edit menu
 - Click gutter fold icons to toggle folds
+- Drag the gutter line (between line numbers and code) to resize the gutter
 - Shift+scroll to pan horizontally
 
 </details>

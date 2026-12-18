@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod folding_tests;
+#[cfg(test)]
+mod gutter_tests;
 mod helpers;
 #[cfg(test)]
 mod layout_tests;
@@ -373,7 +375,8 @@ fn render_editor_pane(
     frame.render_widget(editor_block, editor_area);
     let inner = app.editor_inner_rect();
 
-    let wrap_width = inner.width.saturating_sub(App::EDITOR_GUTTER_WIDTH) as usize;
+    let (gutter_width, number_width, gutter_markers) = app.gutter_layout();
+    let wrap_width = inner.width.saturating_sub(gutter_width) as usize;
     if app.wrap_width_cache != wrap_width {
         app.wrap_width_cache = wrap_width;
         if app.word_wrap {
@@ -537,9 +540,9 @@ fn render_editor_pane(
         }
         let mut spans = Vec::new();
         let line_num = if is_first_segment {
-            format!("{:>5}", row + 1)
+            format!("{:>1$}", row + 1, number_width as usize)
         } else {
-            "     ".to_string()
+            " ".repeat(number_width as usize)
         };
         let line_num_style = if row == cursor_row {
             Style::default().fg(theme.accent)
@@ -606,6 +609,10 @@ fn render_editor_pane(
                 spans.push(Span::raw(" "));
             }
         }
+        if !gutter_markers {
+            // Narrow gutter: line number only.
+            spans.truncate(1);
+        }
         // Gutter separator, then one space before the code.
         spans.push(Span::styled("│", Style::default().fg(theme.border)));
         spans.push(Span::raw(" "));
@@ -645,7 +652,7 @@ fn render_editor_pane(
         } else {
             hl_spans
         };
-        let content_width = inner_w.saturating_sub(App::EDITOR_GUTTER_WIDTH as usize);
+        let content_width = inner_w.saturating_sub(gutter_width as usize);
         // Keep room for the fold marker: the text is cut short so the marker
         // stays on screen with a long header and at any horizontal scroll.
         let fold_marker = clip_spans_by_columns(fold_marker, 0, content_width);
@@ -749,6 +756,22 @@ fn render_editor_pane(
     }
     let editor_text = Paragraph::new(lines_out).style(Style::default().bg(theme.bg).fg(theme.fg));
     frame.render_widget(editor_text, inner);
+    // Resize handle on the gutter line: under the pointer, or on the
+    // pointer's row while the line is dragged.
+    let handle_x = inner.x + gutter_width - 2;
+    if let Some((x, y)) = app.mouse_pos
+        && (inner.y..inner.bottom()).contains(&y)
+        && handle_x < inner.right()
+        && if app.gutter_resizing.is_some() {
+            focused
+        } else {
+            x == handle_x
+        }
+    {
+        frame.buffer_mut()[(handle_x, y)]
+            .set_symbol("↔")
+            .set_fg(theme.accent);
+    }
     if let Some(mm) = app.minimap_rect() {
         render_minimap(
             frame,
@@ -775,10 +798,7 @@ fn render_editor_pane(
                 .get(cursor_visible)
                 .copied()
                 .unwrap_or(seg_start);
-            let max_x = inner
-                .width
-                .saturating_sub(1)
-                .saturating_sub(App::EDITOR_GUTTER_WIDTH) as usize;
+            let max_x = inner.width.saturating_sub(1).saturating_sub(gutter_width) as usize;
             let logical_x = cursor_col
                 .clamp(seg_start, seg_end)
                 .saturating_sub(seg_start);
@@ -804,17 +824,17 @@ fn render_editor_pane(
                 // cursor off-screen — don't render
             } else if let Some(ghost) = app.completion.ghost.as_ref()
                 && !ghost.is_empty()
-                && (cursor_x as u16 + App::EDITOR_GUTTER_WIDTH) < inner.width.saturating_sub(1)
+                && (cursor_x as u16 + gutter_width) < inner.width.saturating_sub(1)
             {
                 let ghost_area = Rect::new(
                     inner
                         .x
-                        .saturating_add(App::EDITOR_GUTTER_WIDTH)
+                        .saturating_add(gutter_width)
                         .saturating_add(cursor_x as u16),
                     inner.y.saturating_add(cursor_y as u16),
                     inner
                         .width
-                        .saturating_sub(App::EDITOR_GUTTER_WIDTH)
+                        .saturating_sub(gutter_width)
                         .saturating_sub(cursor_x as u16),
                     1,
                 );
@@ -824,7 +844,7 @@ fn render_editor_pane(
             frame.set_cursor_position((
                 inner
                     .x
-                    .saturating_add(App::EDITOR_GUTTER_WIDTH)
+                    .saturating_add(gutter_width)
                     .saturating_add(cursor_x as u16),
                 inner.y.saturating_add(cursor_y as u16),
             ));

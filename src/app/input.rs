@@ -120,6 +120,23 @@ impl App {
         if matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left)) {
             self.minimap_dragging = false;
         }
+        // A gutter drag stays captured wherever the pointer goes, and ends on
+        // any left-button release. A click without movement saves nothing.
+        self.mouse_pos = Some((mouse.column, mouse.row));
+        if self.gutter_resizing.is_some() {
+            if matches!(
+                mouse.kind,
+                MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Moved
+            ) {
+                self.drag_gutter_to(mouse.column);
+            } else if matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left))
+                && self.end_gutter_resize()
+            {
+                self.persist_state();
+                self.set_status(format!("Gutter width: {}", self.gutter_width()));
+            }
+            return Ok(());
+        }
         if self.help_open {
             match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.help_open = false,
@@ -381,15 +398,19 @@ impl App {
                 MouseEventKind::Down(MouseButton::Left) => {
                     self.focus = Focus::Editor;
                     let inner_x = mouse.column.saturating_sub(self.editor_inner_rect().x);
-                    if inner_x < Self::EDITOR_GUTTER_WIDTH {
-                        if inner_x < 5 {
+                    let (gutter_width, number_width, markers) = self.gutter_layout();
+                    if inner_x < gutter_width {
+                        if inner_x == gutter_width - 2 {
+                            // Gutter line → drag to resize the gutter
+                            self.gutter_resizing = Some(self.editor_gutter_width);
+                        } else if inner_x < number_width {
                             // Line number area → select full line
                             if let Some(row) = self.gutter_row_from_mouse(mouse.row) {
                                 self.select_line(row);
                                 self.gutter_drag_anchor = Some(row);
                                 self.editor_dragging = true;
                             }
-                        } else {
+                        } else if markers && inner_x < number_width + 4 {
                             // Fold/marker area → toggle fold
                             if let Some(row) = self.gutter_row_from_mouse(mouse.row) {
                                 self.toggle_fold_at_row(row);
