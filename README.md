@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/TysonLabs/lazyide/ci.yml?label=ci)](https://github.com/TysonLabs/lazyide/actions)
 ![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-brightgreen)
 
-A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 32 themes, and customizable keybindings — all in a single binary.
+A lightweight terminal IDE built with Rust and [ratatui](https://ratatui.rs). File tree, tabbed editing, split panes, LSP, syntax highlighting, code folding, git diff view, minimap, project search, 33 themes, and customizable keybindings — all in a single binary.
 
 A full IDE experience anywhere you have a terminal. SSH into a server, run `lazyide`, and pair with your agentic coding tool.
 
@@ -95,7 +95,7 @@ After installing, run `lazyide --setup` to detect and install optional tools (ru
 - **Change navigation** — `Alt+N` / `Alt+P` jump to the next / previous changed region
 
 ### Interface
-- **32 themes** — dark and light, with live preview browser
+- **33 themes** — dark and light, with live preview browser. Theme credits: Adwaita Dark uses the palette of [adwaita.nvim](https://github.com/Mofiqul/adwaita.nvim) by Mofiqul Islam (MIT), and was proposed for lazyide by [@dxhize](https://github.com/dxhize)
 - **Customizable keybindings** — remap ~40 actions via config file or in-app editor
 - **Compact layout** — no top banner and no border around the code: one tab row, the code, and a one-row status bar. A 110x32 terminal shows 30 lines of code. With two panes, a thin line between them is the drag handle
 - **Slim mode** — `F8` (palette: "Toggle Slim Mode") hides the status bar and the project name, and the code gets the status bar's row. The choice is saved between sessions. Status messages are not shown while slim mode is on
