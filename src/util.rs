@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use ratatui::layout::Rect;
 use url::Url;
 
-use crate::syntax::{SyntaxLang, comment_start_for_lang, syntax_lang_for_path};
+use crate::syntax::{SyntaxLang, comment_start_for_lang, is_c_family, syntax_lang_for_path};
 use crate::tab::{FoldRange, GitChangeSummary, GitFileStatus, GitLineStatus, ProjectSearchHit};
 use crate::types::{CommandAction, ContextAction, EditorContextAction, PendingAction};
 
@@ -542,7 +542,7 @@ pub(crate) fn compute_fold_ranges(
         while i < chars.len() {
             let ch = chars[i];
             if !in_string {
-                if lang == SyntaxLang::C && in_c_block_comment {
+                if is_c_family(lang) && in_c_block_comment {
                     if ch == '*' && i + 1 < chars.len() && chars[i + 1] == '/' {
                         in_c_block_comment = false;
                         i += 2;
@@ -562,13 +562,18 @@ pub(crate) fn compute_fold_ranges(
                         break;
                     }
                 }
-                if lang == SyntaxLang::C && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*'
-                {
+                if is_c_family(lang) && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
                     in_c_block_comment = true;
                     i += 2;
                     continue;
                 }
-                if ch == '"' || ch == '\'' {
+                // C++ digit separator (`1'000`): not the start of a char literal.
+                let digit_separator = lang == SyntaxLang::Cpp
+                    && ch == '\''
+                    && i > 0
+                    && chars[i - 1].is_ascii_digit()
+                    && chars.get(i + 1).is_some_and(char::is_ascii_alphanumeric);
+                if (ch == '"' || ch == '\'') && !digit_separator {
                     in_string = true;
                     quote = ch;
                     i += 1;
@@ -1183,6 +1188,28 @@ mod fold_and_selection_tests {
         assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 4));
         assert!(!ranges.iter().any(|r| r.start_line == 0 && r.end_line == 1));
         assert_eq!(depths, vec![0, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn test_fold_ranges_cpp_blocks_comments_and_digit_separators() {
+        let lines: Vec<String> = [
+            "namespace app {",
+            "/* not code: {",
+            "*/",
+            "class Box {",
+            "    int n = 1'000; int m = 2'0;",
+            "    char open = '{';",
+            "};",
+            "}",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        let (ranges, depths) = compute_fold_ranges(&lines, SyntaxLang::Cpp);
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 7));
+        assert!(ranges.iter().any(|r| r.start_line == 3 && r.end_line == 6));
+        assert_eq!(ranges.iter().filter(|r| r.start_line < 3).count(), 1);
+        assert_eq!(depths, vec![0, 1, 1, 1, 2, 2, 2, 1]);
     }
 
     #[test]

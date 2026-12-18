@@ -12,6 +12,7 @@ pub(crate) enum SyntaxLang {
     JsTs,
     Go,
     C,
+    Cpp,
     Php,
     Css,
     HtmlXml,
@@ -33,8 +34,9 @@ pub(crate) fn syntax_lang_for_path(path: Option<&Path>) -> SyntaxLang {
         "py" | "pyi" => SyntaxLang::Python,
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" => SyntaxLang::JsTs,
         "go" => SyntaxLang::Go,
-        // C++ shares the C highlighter: C keywords, comments, strings and directives.
-        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => SyntaxLang::C,
+        // `.h` is shared by both languages; it gets the C keywords.
+        "c" | "h" => SyntaxLang::C,
+        "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => SyntaxLang::Cpp,
         "php" | "phtml" => SyntaxLang::Php,
         "css" | "scss" | "sass" | "less" => SyntaxLang::Css,
         "html" | "htm" | "xml" | "svg" | "xhtml" | "vue" | "svelte" | "astro" | "jsp" | "erb"
@@ -44,6 +46,17 @@ pub(crate) fn syntax_lang_for_path(path: Option<&Path>) -> SyntaxLang {
         "md" | "markdown" => SyntaxLang::Markdown,
         _ => SyntaxLang::Plain,
     }
+}
+
+/// C and C++ share comments, strings, numbers and preprocessor directives.
+pub(crate) fn is_c_family(lang: SyntaxLang) -> bool {
+    matches!(lang, SyntaxLang::C | SyntaxLang::Cpp)
+}
+
+/// C++ adds its own words to the C keywords.
+fn is_keyword(lang: SyntaxLang, token: &str) -> bool {
+    keywords_for_lang(lang).contains(&token)
+        || (lang == SyntaxLang::Cpp && keywords_for_lang(SyntaxLang::C).contains(&token))
 }
 
 pub(crate) fn is_ident_char(ch: char) -> bool {
@@ -225,6 +238,61 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
             "typeof_unqual",
             "NULL",
         ],
+        // The words C++ adds to C; `is_keyword` also checks the C list.
+        SyntaxLang::Cpp => &[
+            "and",
+            "and_eq",
+            "asm",
+            "bitand",
+            "bitor",
+            "catch",
+            "char8_t",
+            "char16_t",
+            "char32_t",
+            "class",
+            "co_await",
+            "co_return",
+            "co_yield",
+            "compl",
+            "concept",
+            "const_cast",
+            "consteval",
+            "constinit",
+            "decltype",
+            "delete",
+            "dynamic_cast",
+            "explicit",
+            "export",
+            "final",
+            "friend",
+            "mutable",
+            "namespace",
+            "new",
+            "noexcept",
+            "not",
+            "not_eq",
+            "operator",
+            "or",
+            "or_eq",
+            "override",
+            "private",
+            "protected",
+            "public",
+            "reinterpret_cast",
+            "requires",
+            "static_cast",
+            "template",
+            "this",
+            "throw",
+            "try",
+            "typeid",
+            "typename",
+            "using",
+            "virtual",
+            "wchar_t",
+            "xor",
+            "xor_eq",
+        ],
         SyntaxLang::Shell => &[
             "if", "then", "else", "fi", "for", "do", "done", "while", "case", "esac", "function",
             "export", "local",
@@ -235,7 +303,9 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
 
 pub(crate) fn comment_start_for_lang(lang: SyntaxLang) -> Option<&'static str> {
     match lang {
-        SyntaxLang::Rust | SyntaxLang::JsTs | SyntaxLang::Go | SyntaxLang::C => Some("//"),
+        SyntaxLang::Rust | SyntaxLang::JsTs | SyntaxLang::Go | SyntaxLang::C | SyntaxLang::Cpp => {
+            Some("//")
+        }
         SyntaxLang::Php | SyntaxLang::Css => Some("/*"),
         SyntaxLang::Python | SyntaxLang::Shell => Some("#"),
         SyntaxLang::HtmlXml | SyntaxLang::Json | SyntaxLang::Markdown | SyntaxLang::Plain => None,
@@ -343,7 +413,7 @@ pub(crate) fn highlight_line(
     if is_block_comment_lang && (trimmed.starts_with('*') || trimmed.starts_with("*/")) {
         return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
     }
-    if lang == SyntaxLang::C {
+    if is_c_family(lang) {
         // The same heuristic, but `*p = 1;` is code: only ` * text`, a bare `*` and `*/` count.
         if trimmed == "*" || trimmed.starts_with("* ") || trimmed.starts_with("*/") {
             return Line::from(vec![Span::styled(line.to_string(), comment_style)]);
@@ -370,7 +440,7 @@ pub(crate) fn highlight_line(
     while i < bytes.len() {
         if let Some(comment) = comment_start_for_lang(lang) {
             // C has both forms: `//` is its toggle prefix, `/* */` is styled here too.
-            if (comment == "/*" || lang == SyntaxLang::C) && line[i..].starts_with("/*") {
+            if (comment == "/*" || is_c_family(lang)) && line[i..].starts_with("/*") {
                 // Style only the block segment when it closes on this line.
                 if let Some(close_rel) = line[i + 2..].find("*/") {
                     let end = i + 2 + close_rel + 2;
@@ -414,7 +484,11 @@ pub(crate) fn highlight_line(
                 if c.is_ascii_digit()
                     || c == '_'
                     || c == '.'
-                    || (lang == SyntaxLang::C && c.is_ascii_alphanumeric())
+                    || (is_c_family(lang) && c.is_ascii_alphanumeric())
+                    // C++ digit separator: `1'000'000`.
+                    || (lang == SyntaxLang::Cpp
+                        && c == '\''
+                        && bytes.get(i + 1).is_some_and(u8::is_ascii_alphanumeric))
                 {
                     i += c.len_utf8();
                 } else {
@@ -436,7 +510,7 @@ pub(crate) fn highlight_line(
                 }
             }
             let token = &line[start..i];
-            if keywords_for_lang(lang).contains(&token) {
+            if is_keyword(lang, token) {
                 spans.push(Span::styled(token.to_string(), keyword_style));
             } else {
                 spans.push(Span::styled(token.to_string(), base));
@@ -793,9 +867,10 @@ mod syntax_and_lang_tests {
         for file in &[
             "main.c", "util.h", "MAIN.C", "a.cc", "a.cpp", "a.cxx", "a.hpp", "a.hh", "a.hxx",
         ] {
+            let c = file.to_ascii_lowercase().ends_with(".c") || file.ends_with(".h");
             assert_eq!(
                 syntax_lang_for_path(Some(Path::new(file))),
-                SyntaxLang::C,
+                if c { SyntaxLang::C } else { SyntaxLang::Cpp },
                 "{file}"
             );
             assert_eq!(
@@ -849,6 +924,75 @@ mod syntax_and_lang_tests {
         ] {
             assert_eq!(c_style(line, word), keyword, "{word}");
         }
+    }
+
+    #[test]
+    fn cpp_adds_its_keywords_to_the_c_ones() {
+        let theme = create_test_theme();
+        let keyword = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let base = Style::default().fg(theme.fg);
+        let style = |lang, line: &str, text: &str| {
+            highlight_line(line, lang, &theme, 0, &BC)
+                .spans
+                .iter()
+                .find(|s| s.content == text)
+                .unwrap_or_else(|| panic!("no span {text:?} in {line:?}"))
+                .style
+        };
+        let line = "template <typename T> class Box : public Base { virtual int get() const; };";
+        for word in [
+            "template", "typename", "class", "public", "virtual", "int", "const",
+        ] {
+            assert_eq!(style(SyntaxLang::Cpp, line, word), keyword, "{word}");
+        }
+        assert_eq!(style(SyntaxLang::Cpp, line, "Box"), base);
+        // In C, `new` and `class` are ordinary names.
+        let c_line = "struct node *new = class;";
+        assert_eq!(style(SyntaxLang::C, c_line, "new"), base);
+        assert_eq!(style(SyntaxLang::C, c_line, "class"), base);
+        assert_eq!(style(SyntaxLang::C, c_line, "struct"), keyword);
+        assert_eq!(style(SyntaxLang::Cpp, c_line, "new"), keyword);
+        // C++ shares comments, directives and numbers with C.
+        let comment = Style::default().fg(theme.comment);
+        let number = Style::default().fg(theme.syntax_number);
+        assert_eq!(
+            style(SyntaxLang::Cpp, "x = /* one */ 0x1F;", "/* one */"),
+            comment
+        );
+        assert_eq!(
+            style(SyntaxLang::Cpp, "x = /* one */ 0x1F;", "0x1F"),
+            number
+        );
+        assert_eq!(
+            style(SyntaxLang::Cpp, "#include <vector>", "<vector>"),
+            Style::default().fg(theme.syntax_string)
+        );
+        assert_eq!(comment_start_for_lang(SyntaxLang::Cpp), Some("//"));
+    }
+
+    #[test]
+    fn cpp_digit_separators_stay_in_the_number() {
+        let theme = create_test_theme();
+        let number = Style::default().fg(theme.syntax_number);
+        let string = Style::default().fg(theme.syntax_string);
+        let spans = |lang, line: &str| -> Vec<(String, Style)> {
+            highlight_line(line, lang, &theme, 0, &BC)
+                .spans
+                .iter()
+                .map(|s| (s.content.to_string(), s.style))
+                .collect()
+        };
+        let cpp = spans(SyntaxLang::Cpp, "int n = 1'000'000; char c = '1';");
+        assert!(cpp.contains(&("1'000'000".to_string(), number)), "{cpp:?}");
+        assert!(cpp.contains(&("'1'".to_string(), string)), "{cpp:?}");
+        // A number right before a closing quote is not a separator.
+        let cpp = spans(SyntaxLang::Cpp, "f(1') + 2");
+        assert!(cpp.contains(&("1".to_string(), number)), "{cpp:?}");
+        // C has no digit separator.
+        let c = spans(SyntaxLang::C, "int n = 1'000'000;");
+        assert!(!c.iter().any(|(text, _)| text == "1'000'000"), "{c:?}");
     }
 
     #[test]
