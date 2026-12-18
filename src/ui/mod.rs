@@ -1,4 +1,6 @@
 mod helpers;
+#[cfg(test)]
+mod layout_tests;
 mod overlays;
 mod status_bar;
 
@@ -11,7 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::App;
@@ -24,6 +26,7 @@ use crate::types::PendingAction;
 use crate::util::segment_has_selection;
 use helpers::{apply_indent_guides, apply_selection_to_spans, clip_spans_by_columns};
 use overlays::*;
+use status_bar::fit_end;
 
 /// Highlighted spans for one line segment. On a notebook tab a cell marker
 /// line draws in the accent colour, bold, so cells stand out; every other
@@ -56,48 +59,35 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let size = frame.area();
     let vertical = Layout::default()
         .direction(Direction::Vertical)
+        // Slim mode hides the status bar and gives its row to the editor.
         .constraints([
-            Constraint::Length(3),
-            Constraint::Min(5),
-            Constraint::Length(3),
+            Constraint::Min(0),
+            Constraint::Length(if app.slim_mode { 0 } else { 1 }),
         ])
         .split(size);
+    let (main_area, status_area) = (vertical[0], vertical[1]);
     let (tree_area, editor_area) = if app.files_view_open {
-        app.clamp_files_pane_width(vertical[1].width);
+        app.clamp_files_pane_width(main_area.width);
         let main = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
                 Constraint::Length(app.files_pane_width),
                 Constraint::Min(App::MIN_EDITOR_PANE_WIDTH),
             ])
-            .split(vertical[1]);
-        // The divider is the editor's left border column, shared with the tree.
+            .split(main_area);
+        // The divider is the editor column's first cell, drawn as the tree's
+        // right border.
         app.divider_rect = Rect::new(main[1].x, main[1].y, 1, main[1].height);
         (Some(main[0]), main[1])
     } else {
         app.divider_rect = Rect::default();
-        (None, vertical[1])
+        (None, main_area)
     };
     app.tree_rect = tree_area.unwrap_or_default();
     app.editor_rect = editor_area;
 
-    let top_text = format!("lazyide   root: {}", app.root.display());
-    let top = Paragraph::new(top_text)
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme.border)),
-        );
-    frame.render_widget(top, vertical[0]);
-
-    let left_border = if app.focus == Focus::Tree && app.files_view_open {
-        theme.accent
-    } else {
-        theme.border
-    };
-    let right_border = if app.focus == Focus::Editor {
+    // The tree's border shows focus; the editor has no border.
+    let tree_border = if app.focus == Focus::Tree && app.files_view_open {
         theme.accent
     } else {
         theme.border
@@ -134,6 +124,21 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             })
             .collect();
         app.tree_state.select(Some(app.selected));
+        // Header: the project folder name, or "Files" in slim mode. The name
+        // is cut to the cells between the left corner and the [+][-] buttons.
+        const BTN_WIDTH: u16 = 6; // "[+][-]"
+        let name = match app.root.file_name() {
+            Some(name) if !app.slim_mode => name.to_string_lossy().into_owned(),
+            _ => "Files".to_string(),
+        };
+        // 1 corner + 2 spaces around the name + buttons + 1 cell right of them.
+        let name_width = usize::from(tree_area.width.saturating_sub(BTN_WIDTH + 4));
+        let name = fit_end(&name, name_width);
+        let title = if name.is_empty() {
+            String::new()
+        } else {
+            format!(" {name} ")
+        };
         let tree = List::new(tree_items)
             .highlight_style(
                 Style::default()
@@ -143,22 +148,19 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             )
             .block(
                 Block::default()
-                    .title("[1]-Files")
-                    .borders(Borders::TOP | Borders::LEFT | Borders::BOTTOM)
+                    .title(title)
+                    .borders(Borders::TOP | Borders::LEFT)
                     .border_type(BorderType::Rounded)
-                    .padding(Padding::horizontal(1))
-                    .border_style(Style::default().fg(left_border))
+                    .border_style(Style::default().fg(tree_border))
                     .style(Style::default().bg(theme.bg_alt).fg(theme.fg)),
             );
         frame.render_stateful_widget(tree, tree_area, &mut app.tree_state);
-        // Render [+][-] buttons right-aligned in the title bar row
-        {
-            let btn_width = 6u16; // "[+][-]"
-            // Place buttons inside the right border: 1 char from right edge
-            let btn_x = tree_area
-                .x
-                .saturating_add(tree_area.width)
-                .saturating_sub(btn_width + 1);
+        // Render [+][-] buttons right-aligned in the header row, one cell
+        // from the right edge. Skipped when the pane cannot hold them.
+        app.tree_expand_btn_rect = Rect::default();
+        app.tree_collapse_btn_rect = Rect::default();
+        if tree_area.width > BTN_WIDTH + 1 && tree_area.height > 0 {
+            let btn_x = tree_area.right().saturating_sub(BTN_WIDTH + 1);
             let btn_y = tree_area.y;
             app.tree_expand_btn_rect = Rect::new(btn_x, btn_y, 3, 1);
             app.tree_collapse_btn_rect = Rect::new(btn_x + 3, btn_y, 3, 1);
@@ -166,14 +168,14 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 Span::styled("[+]", Style::default().fg(theme.accent)),
                 Span::styled("[-]", Style::default().fg(theme.accent)),
             ]));
-            frame.render_widget(btns, Rect::new(btn_x, btn_y, btn_width, 1));
+            frame.render_widget(btns, Rect::new(btn_x, btn_y, BTN_WIDTH, 1));
         }
     }
 
-    // Tab bar gets its own row above the editor block.
+    // Each pane: a tab row, then the code. No border around the code.
     app.editor_column_rect = editor_area;
     match app.split {
-        None => render_editor_pane(app, frame, editor_area, true, right_border, &theme),
+        None => render_editor_pane(app, frame, editor_area, true, &theme),
         Some(_) => {
             let (first, second, divider) = app.pane_layout(editor_area);
             app.split_divider_rect = divider;
@@ -182,42 +184,37 @@ pub(crate) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             } else {
                 (second, first)
             };
-            render_editor_pane(app, frame, focused_rect, true, right_border, &theme);
+            render_editor_pane(app, frame, focused_rect, true, &theme);
             // Draw the other pane through the same path by swapping its state in.
             app.swap_pane_state();
-            render_editor_pane(app, frame, other_rect, false, theme.border, &theme);
+            render_editor_pane(app, frame, other_rect, false, &theme);
             app.swap_pane_state();
+            // The panes have no borders, so draw the drag handle between them.
+            let sym = match app.split {
+                Some(crate::app::SplitDirection::Horizontal) => "─",
+                _ => "│",
+            };
+            let style = Style::default().fg(theme.border).bg(theme.bg_alt);
+            let buf = frame.buffer_mut();
+            for pos in divider.positions() {
+                buf[pos].set_symbol(sym).set_style(style);
+            }
         }
     }
     if app.files_view_open && app.divider_rect.width > 0 {
-        // Redraw the shared border column as a proper split: the tree's corner
-        // beside the tab row, a junction where the editor's top border meets it,
-        // and a junction at the bottom. Colored for whichever pane has focus.
-        let first_pane_focused = !app.is_split() || app.focused_pane_first;
-        let color =
-            if app.focus == Focus::Tree || (app.focus == Focus::Editor && first_pane_focused) {
-                theme.accent
-            } else {
-                theme.border
-            };
+        // Draw the divider column as the tree's right border, in the tree's
+        // focus color.
         let d = app.divider_rect;
-        let style = Style::default().fg(color).bg(theme.bg_alt);
+        let style = Style::default().fg(tree_border).bg(theme.bg_alt);
         let buf = frame.buffer_mut();
         for y in d.y..d.bottom() {
-            let sym = if y == d.y {
-                "╮"
-            } else if y == d.y.saturating_add(1) {
-                "├"
-            } else if y + 1 == d.bottom() {
-                "┴"
-            } else {
-                "│"
-            };
+            let sym = if y == d.y { "╮" } else { "│" };
             buf[(d.x, y)].set_symbol(sym).set_style(style);
         }
     }
 
-    status_bar::render_status_bar(&*app, frame, vertical[2]);
+    // In slim mode `status_area` is empty and nothing is drawn.
+    status_bar::render_status_bar(&*app, frame, status_area);
 
     if app.menu_open {
         render_menu(app, frame);
@@ -317,7 +314,7 @@ fn render_tab_bar(app: &mut App, frame: &mut Frame<'_>, area: Rect, theme: &crat
     frame.render_widget(Paragraph::new(Line::from(spans)).style(base), area);
 }
 
-/// Render one editor pane (tab row + bordered editor) into `editor_area`,
+/// Render one editor pane (tab row + borderless editor) into `editor_area`,
 /// reading the focused pane's state from `app`. When `focused` is false the
 /// cursor and inline completion are suppressed.
 fn render_editor_pane(
@@ -325,30 +322,33 @@ fn render_editor_pane(
     frame: &mut Frame<'_>,
     editor_area: Rect,
     focused: bool,
-    border_color: Color,
     theme: &crate::theme::Theme,
 ) {
     let editor_column = editor_area;
-    let tab_row = Rect::new(editor_column.x, editor_column.y, editor_column.width, 1);
+    let tab_height = editor_column.height.min(1);
+    let tab_row = Rect::new(
+        editor_column.x,
+        editor_column.y,
+        editor_column.width,
+        tab_height,
+    );
     let editor_area = Rect::new(
         editor_column.x,
-        editor_column.y.saturating_add(1),
+        editor_column.y.saturating_add(tab_height),
         editor_column.width,
-        editor_column.height.saturating_sub(1),
+        editor_column.height.saturating_sub(tab_height),
     );
     app.tab_bar_rect = tab_row;
     app.editor_rect = editor_area;
     render_tab_bar(app, frame, tab_row, theme);
 
-    let editor_block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color))
-        .style(Style::default().bg(theme.bg_alt).fg(theme.fg));
+    // Fill the whole pane: its first column (divider or margin) and the gap
+    // before the minimap are not part of `inner`.
+    let editor_block = Block::default().style(Style::default().bg(theme.bg).fg(theme.fg));
+    frame.render_widget(Clear, editor_area);
     frame.render_widget(editor_block, editor_area);
     let inner = app.editor_inner_rect();
 
-    frame.render_widget(Clear, inner);
     let wrap_width = inner.width.saturating_sub(App::EDITOR_GUTTER_WIDTH) as usize;
     if app.wrap_width_cache != wrap_width {
         app.wrap_width_cache = wrap_width;

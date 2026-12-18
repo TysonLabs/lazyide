@@ -406,6 +406,7 @@ mod theme_and_persistence_tests {
             files_pane_width: Some(30),
             word_wrap: Some(true),
             minimap: None,
+            slim_mode: None,
         };
         let json = serde_json::to_string(&state).unwrap();
         let de: PersistedState = serde_json::from_str(&json).unwrap();
@@ -421,6 +422,7 @@ mod theme_and_persistence_tests {
             files_pane_width: None,
             word_wrap: None,
             minimap: None,
+            slim_mode: None,
         };
         let json = serde_json::to_string(&state).unwrap();
         let de: PersistedState = serde_json::from_str(&json).unwrap();

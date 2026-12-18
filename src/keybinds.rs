@@ -41,6 +41,7 @@ pub(crate) enum KeyAction {
     MoveTabToOtherPane,
     ClosePane,
     ToggleMinimap,
+    ToggleSlimMode,
     // Editor
     GoToDefinition,
     FoldToggle,
@@ -108,6 +109,7 @@ impl KeyAction {
                 | KeyAction::MoveTabToOtherPane
                 | KeyAction::ClosePane
                 | KeyAction::ToggleMinimap
+                | KeyAction::ToggleSlimMode
         )
     }
 
@@ -144,6 +146,7 @@ impl KeyAction {
             KeyAction::MoveTabToOtherPane => "Move Tab to Other Pane",
             KeyAction::ClosePane => "Close Pane",
             KeyAction::ToggleMinimap => "Toggle Minimap",
+            KeyAction::ToggleSlimMode => "Toggle Slim Mode",
             KeyAction::GitNextChange => "Next Change",
             KeyAction::GitPrevChange => "Previous Change",
             KeyAction::GoToLine => "Go to Line",
@@ -219,6 +222,7 @@ impl KeyAction {
             KeyAction::MoveTabToOtherPane,
             KeyAction::ClosePane,
             KeyAction::ToggleMinimap,
+            KeyAction::ToggleSlimMode,
             KeyAction::GoToDefinition,
             KeyAction::FoldToggle,
             KeyAction::FoldAllToggle,
@@ -657,6 +661,7 @@ impl KeyBindings {
         bind(KeyAction::MoveTabToOtherPane, "alt+m");
         bind(KeyAction::ClosePane, "alt+x");
         bind(KeyAction::ToggleMinimap, "alt+i");
+        bind(KeyAction::ToggleSlimMode, "f8");
 
         // Editor
         bind(KeyAction::GitNextChange, "alt+n");

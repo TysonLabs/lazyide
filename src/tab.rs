@@ -103,6 +103,44 @@ impl Tab {
         tab_syntax_lang(&self.path, self.notebook.as_ref())
     }
 
+    /// File format name for the status bar. More exact than `SyntaxLang`,
+    /// which groups formats that share a highlighter.
+    pub(crate) fn file_format(&self) -> &'static str {
+        if self.is_notebook() {
+            return "Notebook";
+        }
+        let ext = self
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+            "ts" | "tsx" | "mts" | "cts" => "TypeScript",
+            "json" | "jsonc" | "ipynb" => "JSON",
+            "toml" => "TOML",
+            "yaml" | "yml" => "YAML",
+            "html" | "htm" | "xhtml" => "HTML",
+            "xml" | "svg" => "XML",
+            "scss" | "sass" => "Sass",
+            "less" => "Less",
+            _ => match self.syntax_lang() {
+                SyntaxLang::Rust => "Rust",
+                SyntaxLang::Python => "Python",
+                SyntaxLang::JsTs => "JavaScript",
+                SyntaxLang::Go => "Go",
+                SyntaxLang::Php => "PHP",
+                SyntaxLang::Css => "CSS",
+                SyntaxLang::HtmlXml => "HTML",
+                SyntaxLang::Shell => "Shell",
+                SyntaxLang::Json => "JSON",
+                SyntaxLang::Markdown => "Markdown",
+                SyntaxLang::Plain => "Plain Text",
+            },
+        }
+    }
+
     /// Line-comment prefix for toggle comment: the notebook language's prefix
     /// on a notebook tab, the path-based prefix otherwise.
     pub(crate) fn comment_prefix(&self) -> Option<&'static str> {

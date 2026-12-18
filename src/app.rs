@@ -173,6 +173,8 @@ pub(crate) struct App {
     pub(crate) editor_column_rect: Rect,
     pub(crate) minimap_enabled: bool,
     pub(crate) minimap_dragging: bool,
+    /// Slim mode: the status bar and the project name are hidden.
+    pub(crate) slim_mode: bool,
     pub(crate) context_menu: ContextMenuState,
     pub(crate) prompt: Option<PromptState>,
     pub(crate) prompt_rect: Rect,

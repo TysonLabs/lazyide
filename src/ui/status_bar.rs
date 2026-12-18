@@ -9,7 +9,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::Paragraph;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::App;
@@ -25,7 +25,7 @@ pub(crate) const STATUS_MESSAGE_TTL: Duration = Duration::from_secs(5);
 
 pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let theme = app.active_theme();
-    let inner_w = area.width.saturating_sub(2) as usize;
+    let inner_w = area.width as usize;
 
     // Left: mode chip + git branch + change summary
     let mut left: Vec<Span> = Vec::new();
@@ -88,6 +88,10 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
                 Style::default().fg(theme.git_modified),
             ));
         }
+        right.push(Span::styled(
+            format!("  {}", tab.file_format()),
+            Style::default().fg(theme.fg_muted),
+        ));
         right.push(Span::styled("  UTF-8", Style::default().fg(theme.fg_muted)));
         if app.word_wrap {
             right.push(Span::styled("  Wrap", Style::default().fg(theme.fg_muted)));
@@ -120,14 +124,8 @@ pub(crate) fn render_status_bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
     spans.push(Span::raw(" ".repeat(pad_right + gap)));
     spans.extend(right);
 
-    let bar = Paragraph::new(Line::from(spans))
-        .style(Style::default().fg(theme.fg).bg(theme.bg_alt))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(theme.border)),
-        );
+    let bar =
+        Paragraph::new(Line::from(spans)).style(Style::default().fg(theme.fg).bg(theme.bg_alt));
     frame.render_widget(bar, area);
 }
 
@@ -242,6 +240,28 @@ pub(crate) fn fit_center(text: &str, width: usize) -> String {
     out
 }
 
+/// Cut `text` to `width` columns, keeping the start and ending with `…`.
+pub(crate) fn fit_end(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+    if width <= 1 {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let cw = ch.width().unwrap_or(0);
+        if used + cw > width - 1 {
+            break;
+        }
+        out.push(ch);
+        used += cw;
+    }
+    out.push('…');
+    out
+}
+
 fn keybind_hints(kb: &KeyBindings) -> String {
     format!(
         "{} Cmd   {} Open   {} Help   {} Files   {} Save   {} Quit",
@@ -256,7 +276,7 @@ fn keybind_hints(kb: &KeyBindings) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, center_content, fit_center, notebook_cell_status};
+    use super::{breadcrumbs, center_content, fit_center, fit_end, notebook_cell_status};
     use crate::app::App;
     use std::fs;
     use std::path::Path;
@@ -390,5 +410,16 @@ mod tests {
         // wide chars count double
         assert_eq!(fit_center("ab日本", 5), "…日本");
         assert_eq!(fit_center("ab日本", 4), "…本");
+    }
+
+    #[test]
+    fn fit_end_keeps_head_and_appends_ellipsis() {
+        assert_eq!(fit_end("abc", 3), "abc");
+        assert_eq!(fit_end("lazyide-project", 8), "lazyide…");
+        assert_eq!(fit_end("abcdef", 1), "");
+        assert_eq!(fit_end("abcdef", 0), "");
+        // wide chars count double
+        assert_eq!(fit_end("日本ab", 5), "日本…");
+        assert_eq!(fit_end("日本ab", 4), "日…");
     }
 }
