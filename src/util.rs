@@ -532,6 +532,7 @@ pub(crate) fn compute_fold_ranges(
     // Brace / bracket folding + unified bracket depth tracking
     let mut stack: Vec<(char, usize)> = Vec::new();
     let mut depth: u16 = 0;
+    let mut in_c_block_comment = false;
     for (row, line) in lines.iter().enumerate() {
         bracket_depths.push(depth);
         let mut in_string = false;
@@ -541,6 +542,15 @@ pub(crate) fn compute_fold_ranges(
         while i < chars.len() {
             let ch = chars[i];
             if !in_string {
+                if lang == SyntaxLang::C && in_c_block_comment {
+                    if ch == '*' && i + 1 < chars.len() && chars[i + 1] == '/' {
+                        in_c_block_comment = false;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                    continue;
+                }
                 if let Some(cs) = comment_start_for_lang(lang) {
                     if cs == "//" && i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '/' {
                         break;
@@ -551,6 +561,12 @@ pub(crate) fn compute_fold_ranges(
                     if cs == "/*" && i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '*' {
                         break;
                     }
+                }
+                if lang == SyntaxLang::C && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*'
+                {
+                    in_c_block_comment = true;
+                    i += 2;
+                    continue;
                 }
                 if ch == '"' || ch == '\'' {
                     in_string = true;
@@ -1148,6 +1164,25 @@ mod fold_and_selection_tests {
         let (ranges, _) = compute_fold_ranges(&lines, SyntaxLang::C);
         assert!(ranges.iter().any(|r| r.start_line == 2 && r.end_line == 7));
         assert!(ranges.iter().any(|r| r.start_line == 3 && r.end_line == 5));
+    }
+
+    #[test]
+    fn test_fold_ranges_c_ignores_braces_in_block_comments() {
+        let lines: Vec<String> = [
+            "int main(void) {",
+            "    /* this brace is not code: }",
+            "       nor is this one: { */",
+            "    return 0;",
+            "}",
+        ]
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
+
+        let (ranges, depths) = compute_fold_ranges(&lines, SyntaxLang::C);
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 4));
+        assert!(!ranges.iter().any(|r| r.start_line == 0 && r.end_line == 1));
+        assert_eq!(depths, vec![0, 1, 1, 1, 1]);
     }
 
     #[test]

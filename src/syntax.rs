@@ -162,11 +162,68 @@ pub(crate) fn keywords_for_lang(lang: SyntaxLang) -> &'static [&'static str] {
             "flex",
         ],
         SyntaxLang::C => &[
-            "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
-            "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
-            "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct",
-            "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true",
-            "false", "NULL",
+            "auto",
+            "break",
+            "case",
+            "char",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extern",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "inline",
+            "int",
+            "long",
+            "register",
+            "restrict",
+            "return",
+            "short",
+            "signed",
+            "sizeof",
+            "static",
+            "struct",
+            "switch",
+            "typedef",
+            "union",
+            "unsigned",
+            "void",
+            "volatile",
+            "while",
+            // Underscored standard keyword spellings used across C99 through C23.
+            "_Alignas",
+            "_Alignof",
+            "_Atomic",
+            "_BitInt",
+            "_Bool",
+            "_Complex",
+            "_Decimal128",
+            "_Decimal32",
+            "_Decimal64",
+            "_Generic",
+            "_Imaginary",
+            "_Noreturn",
+            "_Static_assert",
+            "_Thread_local",
+            // C23 spellings, plus the conventional NULL macro supported by this highlighter.
+            "alignas",
+            "alignof",
+            "bool",
+            "constexpr",
+            "false",
+            "nullptr",
+            "static_assert",
+            "thread_local",
+            "true",
+            "typeof",
+            "typeof_unqual",
+            "NULL",
         ],
         SyntaxLang::Shell => &[
             "if", "then", "else", "fi", "for", "do", "done", "while", "case", "esac", "function",
@@ -295,10 +352,7 @@ pub(crate) fn highlight_line(
         // the line is highlighted as code, except the `<file>` of an include.
         if let Some(after_hash) = trimmed.strip_prefix('#') {
             let name = after_hash.trim_start();
-            let name_len = name
-                .bytes()
-                .take_while(|b| b.is_ascii_alphabetic())
-                .count();
+            let name_len = name.bytes().take_while(|b| b.is_ascii_alphabetic()).count();
             i = line.len() - name.len() + name_len;
             spans.push(Span::styled(line[..i].to_string(), heading_style));
             let rest = &line[i..];
@@ -744,7 +798,11 @@ mod syntax_and_lang_tests {
                 SyntaxLang::C,
                 "{file}"
             );
-            assert_eq!(comment_prefix_for_path(Path::new(file)), Some("//"), "{file}");
+            assert_eq!(
+                comment_prefix_for_path(Path::new(file)),
+                Some("//"),
+                "{file}"
+            );
         }
     }
 
@@ -770,6 +828,27 @@ mod syntax_and_lang_tests {
         // The wider number rule is for C only.
         let go = highlight_line("x := 10UL", SyntaxLang::Go, &theme, 0, &BC);
         assert!(go.spans.iter().any(|s| s.content == "10"));
+    }
+
+    #[test]
+    fn c_standard_keywords_are_styled() {
+        let theme = create_test_theme();
+        let keyword = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let line =
+            "_Static_assert(sizeof(_Atomic int) >= 4, \"int\"); _Bool ready = true; _BitInt(16) n;";
+        for word in [
+            "_Static_assert",
+            "sizeof",
+            "_Atomic",
+            "_BitInt",
+            "int",
+            "_Bool",
+            "true",
+        ] {
+            assert_eq!(c_style(line, word), keyword, "{word}");
+        }
     }
 
     #[test]
