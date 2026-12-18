@@ -101,6 +101,8 @@ Every pending action has key handling in `handle_pending_key()` (`app/input_hand
 
 Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling through to `tui_textarea::Input` for basic text editing (arrow keys, typing characters, etc.).
 
+Up and Down (plain or with Shift) are the exception when word wrap is on or the tab has a folded block: `App::move_cursor_visual(down, select)` moves one displayed row through `Tab::visible_rows_map`, the same map the renderer draws from, so the cursor skips lines hidden inside a fold. It keeps the cursor's column within the displayed row, so a move between wrapped rows of one line goes straight up or down. Plain Up/Down run before the keybind lookup; Shift+Up/Down run only when no keybind claims the key. With no fold and wrap off, the keys go to the text area as before. A cursor move the text area makes itself (Left, Right, word moves) is followed by `App::move_cursor_out_of_fold(before)`: if the cursor landed on a hidden line, it carries on in the same direction to the next displayed line. On a folded header `sync_editor_scroll_col()` keeps the cursor left of the fold marker (`ui::FOLD_MARKER_WIDTH`). Moves that jump to a given line (go to line, search and definition jumps, end of file, diff jumps), folding a block from inside it, and edits that add a line after a folded header do not check folds and can leave the cursor on a hidden line.
+
 ## Rendering Pipeline
 
 `draw()` in `ui/mod.rs` builds the frame in layers:
@@ -144,7 +146,14 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
                     - Syntax-highlighted text with indent guides (│ at 4-space tab stops)
                     - Horizontal scroll clipping (when word wrap off, via clip_spans_by_columns)
                     - Cursor row highlight, selection highlight
-                    - Fold summary ("... [N lines]")
+                    - Fold marker after a folded header's last segment:
+                      "{ ... }" for a brace block (header ends with "{",
+                      last hidden line starts with "}"; it replaces the
+                      trailing "{"), " ..." for other folds; dots in bg-on-accent
+                      (fold_marker_style). The text is clipped to leave
+                      room, so the marker stays on screen with a long
+                      header, word wrap or horizontal scroll. Draw only:
+                      the buffer and cursor columns do not change.
                   The user drags the separator to resize the gutter
                   (`App::editor_gutter_width`, persisted in state.json as
                   `editor_gutter_width`, one value for both panes). Handlers
@@ -158,7 +167,9 @@ Inside `handle_editor_key()`, editor-scoped keybinds are checked before falling 
                   separator under the pointer (`App::mouse_pos`).
                   Minimap (render_minimap): 12-column strip at the right edge,
                   one ━ bar per row sized by the longest line it covers, viewport
-                  rows on bg_alt, cursor row in accent; click/drag scrolls
+                  rows on bg_alt, cursor row in accent; a row that holds a
+                  visible folded header shows "..." in the fold marker
+                  style in place of its bar; click/drag scrolls
                   (App::scroll_to_minimap_row). Hidden under 70 columns or via
                   Alt+I (persisted in state.json as `minimap`).
 7. Status bar     ui/status_bar.rs — left: focus chip + git branch +/-; center:

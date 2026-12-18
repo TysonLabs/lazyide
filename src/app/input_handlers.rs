@@ -420,23 +420,25 @@ impl App {
             _ => {}
         }
 
-        // Editor keybind lookup
-        if self.word_wrap && key.modifiers == KeyModifiers::NONE {
-            match key.code {
-                KeyCode::Down => {
-                    self.move_cursor_visual(true);
-                    self.refresh_inline_ghost();
-                    return Ok(());
-                }
-                KeyCode::Up => {
-                    self.move_cursor_visual(false);
-                    self.refresh_inline_ghost();
-                    return Ok(());
-                }
-                _ => {}
-            }
+        // Up/Down (with or without Shift) move by displayed row when word wrap
+        // or a fold makes displayed rows differ from source lines, so the
+        // cursor never stops on a line hidden inside a fold.
+        let rows_differ = self.word_wrap
+            || self
+                .active_tab()
+                .is_some_and(|t| !t.folded_starts.is_empty());
+        let select = key.modifiers == KeyModifiers::SHIFT;
+        if rows_differ
+            && (select || key.modifiers == KeyModifiers::NONE)
+            && matches!(key.code, KeyCode::Down | KeyCode::Up)
+            && (!select || self.keybinds.lookup(&key, KeyScope::Editor).is_none())
+        {
+            self.move_cursor_visual(key.code == KeyCode::Down, select);
+            self.refresh_inline_ghost();
+            return Ok(());
         }
 
+        // Editor keybind lookup
         if let Some(action) = self.keybinds.lookup(&key, KeyScope::Editor) {
             // Notebook-only keys fall through to the editor on other tabs.
             let notebook_tab = self.active_tab().is_some_and(|t| t.is_notebook());
@@ -445,11 +447,14 @@ impl App {
             }
         }
 
+        let before = self.active_tab().map(|t| t.editor.cursor());
         let modified = self
             .active_tab_mut()
             .is_some_and(|t| t.editor.input(Input::from(key)));
         if modified {
             self.on_editor_content_changed();
+        } else if let Some(before) = before {
+            self.move_cursor_out_of_fold(before);
         }
         self.sync_editor_scroll_guess();
         self.refresh_inline_ghost();
