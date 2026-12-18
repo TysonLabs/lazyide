@@ -1106,6 +1106,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cpp_fallback_completion_keeps_c_keywords() {
+        let tmp = tempdir().expect("tempdir");
+        let file = tmp.path().join("main.cpp");
+        fs::write(&file, "in").expect("write");
+        let mut app = new_app(tmp.path());
+
+        app.open_file(file).expect("open");
+        app.active_tab_mut()
+            .expect("tab")
+            .editor
+            .move_cursor(ratatui_textarea::CursorMove::Jump(0, 2));
+
+        assert!(
+            app.fallback_completion_items()
+                .iter()
+                .any(|item| item.label == "int" && item.detail.as_deref() == Some("keyword"))
+        );
+    }
+
     /// With a baseline marked, the diff view opens against it, the diff key
     /// inside the view switches base, and the view opens even when the file
     /// has no changes against the baseline (so HEAD stays reachable).

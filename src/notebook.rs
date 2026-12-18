@@ -510,6 +510,18 @@ fn lang_for_name(name: &str) -> Option<SyntaxLang> {
         "rust" => Some(SyntaxLang::Rust),
         "javascript" | "typescript" | "js" | "ts" => Some(SyntaxLang::JsTs),
         "go" | "golang" => Some(SyntaxLang::Go),
+        "c" => Some(SyntaxLang::C),
+        "c++" | "cpp" => Some(SyntaxLang::Cpp),
+        "java" => Some(SyntaxLang::Java),
+        "c#" | "csharp" | "c-sharp" => Some(SyntaxLang::CSharp),
+        "kotlin" => Some(SyntaxLang::Kotlin),
+        "swift" => Some(SyntaxLang::Swift),
+        "scala" => Some(SyntaxLang::Scala),
+        "zig" => Some(SyntaxLang::Zig),
+        "dart" => Some(SyntaxLang::Dart),
+        "ruby" => Some(SyntaxLang::Ruby),
+        "lua" => Some(SyntaxLang::Lua),
+        "sql" => Some(SyntaxLang::Sql),
         "php" => Some(SyntaxLang::Php),
         "bash" | "sh" | "shell" | "zsh" => Some(SyntaxLang::Shell),
         "html" => Some(SyntaxLang::HtmlXml),
@@ -1561,6 +1573,29 @@ mod tests {
         assert_eq!(doc(other).lang(), SyntaxLang::Python);
         let info = "{\"cells\": [], \"metadata\": {\"language_info\": {\"name\": \"go\"}}, \"nbformat\": 4, \"nbformat_minor\": 4}";
         assert_eq!(doc(info).lang(), SyntaxLang::Go);
+    }
+
+    #[test]
+    fn lang_from_kernel_metadata_recognizes_new_syntax_languages() {
+        for (name, expected) in [
+            ("c", SyntaxLang::C),
+            ("C++", SyntaxLang::Cpp),
+            ("java", SyntaxLang::Java),
+            ("C#", SyntaxLang::CSharp),
+            ("kotlin", SyntaxLang::Kotlin),
+            ("swift", SyntaxLang::Swift),
+            ("scala", SyntaxLang::Scala),
+            ("zig", SyntaxLang::Zig),
+            ("dart", SyntaxLang::Dart),
+            ("ruby", SyntaxLang::Ruby),
+            ("lua", SyntaxLang::Lua),
+            ("sql", SyntaxLang::Sql),
+        ] {
+            let input = format!(
+                "{{\"cells\": [], \"metadata\": {{\"kernelspec\": {{\"language\": {name:?}}}}}, \"nbformat\": 4, \"nbformat_minor\": 4}}"
+            );
+            assert_eq!(doc(&input).lang(), expected, "{name}");
+        }
     }
 
     // ---- External changes ----

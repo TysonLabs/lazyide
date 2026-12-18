@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use ratatui::layout::Rect;
 use url::Url;
 
-use crate::syntax::{SyntaxLang, comment_start_for_lang, syntax_lang_for_path};
+use crate::syntax::{SyntaxLang, comment_start_for_lang, is_c_like, syntax_lang_for_path};
 use crate::tab::{FoldRange, GitChangeSummary, GitFileStatus, GitLineStatus, ProjectSearchHit};
 use crate::types::{CommandAction, ContextAction, EditorContextAction, PendingAction};
 
@@ -152,11 +152,7 @@ pub(crate) fn comment_prefix_for_path(path: &Path) -> Option<&'static str> {
             .to_ascii_lowercase()
             .as_str()
         {
-            "java" | "c" | "h" | "cpp" | "hpp" | "cs" | "swift" | "kt" | "kts" | "scala" => {
-                Some("//")
-            }
-            "yaml" | "yml" | "toml" | "rb" | "pl" | "conf" | "ini" => Some("#"),
-            "sql" | "lua" => Some("--"),
+            "yaml" | "yml" | "toml" | "pl" | "conf" | "ini" => Some("#"),
             _ => None,
         }
     })
@@ -534,6 +530,7 @@ pub(crate) fn compute_fold_ranges(
     // Brace / bracket folding + unified bracket depth tracking
     let mut stack: Vec<(char, usize)> = Vec::new();
     let mut depth: u16 = 0;
+    let mut in_c_block_comment = false;
     for (row, line) in lines.iter().enumerate() {
         bracket_depths.push(depth);
         let mut in_string = false;
@@ -543,6 +540,15 @@ pub(crate) fn compute_fold_ranges(
         while i < chars.len() {
             let ch = chars[i];
             if !in_string {
+                if is_c_like(lang) && in_c_block_comment {
+                    if ch == '*' && i + 1 < chars.len() && chars[i + 1] == '/' {
+                        in_c_block_comment = false;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                    continue;
+                }
                 if let Some(cs) = comment_start_for_lang(lang) {
                     if cs == "//" && i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '/' {
                         break;
@@ -550,11 +556,39 @@ pub(crate) fn compute_fold_ranges(
                     if cs == "#" && chars[i] == '#' {
                         break;
                     }
+                    if cs == "--" && i + 1 < chars.len() && chars[i] == '-' && chars[i + 1] == '-' {
+                        break;
+                    }
                     if cs == "/*" && i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '*' {
                         break;
                     }
                 }
-                if ch == '"' || ch == '\'' {
+                if is_c_like(lang) && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+                    in_c_block_comment = true;
+                    i += 2;
+                    continue;
+                }
+                // C++ digit separator (`1'000`, `0xCAFE'BEEF`): not the start of a char
+                // literal. Find the start of the numeric token so `u8'1'` still opens a
+                // prefixed character literal even though the quote follows a digit.
+                let digit_separator = lang == SyntaxLang::Cpp
+                    && ch == '\''
+                    && chars.get(i + 1).is_some_and(char::is_ascii_alphanumeric)
+                    && {
+                        let mut start = i;
+                        while start > 0
+                            && (chars[start - 1].is_ascii_alphanumeric()
+                                || chars[start - 1] == '_'
+                                || chars[start - 1] == '.'
+                                || chars[start - 1] == '\'')
+                        {
+                            start -= 1;
+                        }
+                        chars.get(start).is_some_and(char::is_ascii_digit)
+                            || (chars.get(start) == Some(&'.')
+                                && chars.get(start + 1).is_some_and(char::is_ascii_digit))
+                    };
+                if (ch == '"' || ch == '\'') && !digit_separator {
                     in_string = true;
                     quote = ch;
                     i += 1;
@@ -1130,6 +1164,141 @@ mod fold_and_selection_tests {
         let (ranges, _) = compute_fold_ranges(&lines, SyntaxLang::Go);
         assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 2));
         assert!(ranges.iter().any(|r| r.start_line == 4 && r.end_line == 6));
+    }
+
+    #[test]
+    fn test_fold_ranges_c_blocks() {
+        let lines: Vec<String> = [
+            "#include <stdio.h>",
+            "",
+            "int main(void) {",
+            "    for (int i = 0; i < 3; i++) {",
+            "        puts(\"{\"); // not a block {",
+            "    }",
+            "    return 0;",
+            "}",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        let (ranges, _) = compute_fold_ranges(&lines, SyntaxLang::C);
+        assert!(ranges.iter().any(|r| r.start_line == 2 && r.end_line == 7));
+        assert!(ranges.iter().any(|r| r.start_line == 3 && r.end_line == 5));
+    }
+
+    #[test]
+    fn test_fold_ranges_c_ignores_braces_in_block_comments() {
+        let lines: Vec<String> = [
+            "int main(void) {",
+            "    /* this brace is not code: }",
+            "       nor is this one: { */",
+            "    return 0;",
+            "}",
+        ]
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
+
+        let (ranges, depths) = compute_fold_ranges(&lines, SyntaxLang::C);
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 4));
+        assert!(!ranges.iter().any(|r| r.start_line == 0 && r.end_line == 1));
+        assert_eq!(depths, vec![0, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn test_fold_ranges_cpp_blocks_comments_and_digit_separators() {
+        let lines: Vec<String> = [
+            "namespace app {",
+            "/* not code: {",
+            "*/",
+            "class Box {",
+            "    int n = 1'000; int m = 2'0;",
+            "    char open = '{';",
+            "};",
+            "}",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        let (ranges, depths) = compute_fold_ranges(&lines, SyntaxLang::Cpp);
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 7));
+        assert!(ranges.iter().any(|r| r.start_line == 3 && r.end_line == 6));
+        assert_eq!(ranges.iter().filter(|r| r.start_line < 3).count(), 1);
+        assert_eq!(depths, vec![0, 1, 1, 1, 2, 2, 2, 1]);
+    }
+
+    #[test]
+    fn test_fold_ranges_cpp_hex_separator_and_prefixed_char_literal() {
+        let lines: Vec<String> = [
+            "namespace app {",
+            "class Box {",
+            "    auto mask = 0xCAFE'BEEF'DEAD; auto digit = u8'1'; struct Nested {",
+            "    };",
+            "};",
+            "}",
+        ]
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
+
+        let (ranges, depths) = compute_fold_ranges(&lines, SyntaxLang::Cpp);
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line == 5));
+        assert!(ranges.iter().any(|r| r.start_line == 1 && r.end_line == 4));
+        assert!(ranges.iter().any(|r| r.start_line == 2 && r.end_line == 3));
+        assert_eq!(depths, vec![0, 1, 2, 3, 2, 1]);
+    }
+
+    #[test]
+    fn test_fold_ranges_skip_comments_in_the_new_languages() {
+        let fold = |lang, lines: &[&str]| {
+            let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            compute_fold_ranges(&lines, lang)
+        };
+        // `--` comments: the brace in the comment is not code.
+        for lang in [SyntaxLang::Lua, SyntaxLang::Sql] {
+            let (ranges, depths) = fold(lang, &["t = {", "  1, -- not code: }", "  2,", "}"]);
+            assert!(
+                ranges.iter().any(|r| r.start_line == 0 && r.end_line == 3),
+                "{lang:?}"
+            );
+            assert_eq!(depths, vec![0, 1, 1, 1], "{lang:?}");
+        }
+        // `/* */` across lines in a C-like language.
+        for lang in [
+            SyntaxLang::Java,
+            SyntaxLang::Kotlin,
+            SyntaxLang::Swift,
+            SyntaxLang::Dart,
+        ] {
+            let (ranges, depths) = fold(
+                lang,
+                &[
+                    "class Box {",
+                    "    /* not code: }",
+                    "       nor this: { */",
+                    "    int n;",
+                    "}",
+                ],
+            );
+            assert!(
+                ranges.iter().any(|r| r.start_line == 0 && r.end_line == 4),
+                "{lang:?}"
+            );
+            assert_eq!(depths, vec![0, 1, 1, 1, 1], "{lang:?}");
+        }
+        // Ruby: `#` comment, and a `do ... end` body folds by indentation.
+        let (ranges, depths) = fold(
+            SyntaxLang::Ruby,
+            &[
+                "def load(id)",
+                "  items.each do |i| # not code: {",
+                "    use(i)",
+                "  end",
+                "end",
+            ],
+        );
+        assert!(ranges.iter().any(|r| r.start_line == 0 && r.end_line >= 3));
+        assert_eq!(depths, vec![0, 0, 0, 0, 0]);
     }
 
     #[test]
