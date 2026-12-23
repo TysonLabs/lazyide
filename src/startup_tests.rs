@@ -1,7 +1,12 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{resolve_startup_path, syntax::SyntaxLang, types::Focus};
+use crate::{
+    keybinds::KeyAction,
+    resolve_startup_path,
+    syntax::SyntaxLang,
+    types::{CommandAction, Focus},
+};
 
 // Keep the single-file/directory regression cases alongside multi-file tests.
 fn startup_app(path: Option<&Path>, cwd: &Path) -> std::io::Result<crate::app::App> {
@@ -9,12 +14,11 @@ fn startup_app(path: Option<&Path>, cwd: &Path) -> std::io::Result<crate::app::A
 }
 
 #[test]
-fn no_argument_and_explicit_directories_open_projects() {
+fn explicit_directories_open_projects() {
     let dir = tempfile::tempdir().unwrap();
     let child = dir.path().join("project");
     fs::create_dir(&child).unwrap();
     for (argument, expected) in [
-        (None, dir.path()),
         (Some(Path::new(".")), dir.path()),
         (Some(Path::new("project")), child.as_path()),
         (Some(child.as_path()), child.as_path()),
@@ -23,11 +27,94 @@ fn no_argument_and_explicit_directories_open_projects() {
         assert_eq!(root, expected);
         assert!(file.is_none());
         let app = startup_app(argument, dir.path()).unwrap();
-        assert_eq!(app.root, expected);
+        // Compare the spelling: Path equality ignores a trailing `/.`.
+        assert_eq!(app.root.as_os_str(), expected.as_os_str());
         assert!(app.tabs.is_empty());
         assert_eq!(app.focus, Focus::Tree);
         assert!(app.files_view_open);
     }
+}
+
+#[test]
+fn blank_start_does_not_read_the_directory_until_files_are_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    let mut app = crate::startup_blank(dir.path().to_path_buf());
+    assert_eq!(app.tabs.len(), 1);
+    assert!(app.active_tab().unwrap().untitled);
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(!app.files_view_open);
+    assert!(app.tree.is_empty());
+    assert!(app.fs_watcher.is_none());
+    assert!(app.status.contains("lazyide ."), "{}", app.status);
+    // The event loop polls continuously; polling alone must not load it.
+    app.poll_fs_changes().unwrap();
+    assert!(app.tree.is_empty());
+
+    app.toggle_files_view().unwrap();
+    assert!(app.files_view_open);
+    assert!(app.fs_watcher.is_some());
+    assert!(app.tree.iter().any(|item| item.name == "a.txt"));
+    assert_eq!(app.focus, Focus::Editor);
+
+    // Later toggles keep the loaded workspace instead of reading it again.
+    app.fs_watcher = None;
+    app.toggle_files_view().unwrap();
+    assert!(!app.files_view_open);
+    app.toggle_files_view().unwrap();
+    assert!(app.files_view_open);
+    assert!(app.fs_watcher.is_none());
+}
+
+#[test]
+fn blank_start_tree_actions_do_not_bypass_the_deferred_load() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    let mut app = crate::startup_blank(dir.path().to_path_buf());
+
+    app.run_key_action(KeyAction::RefreshTree).unwrap();
+    app.run_command_action(CommandAction::RefreshTree).unwrap();
+    app.run_key_action(KeyAction::TreeExpandAll).unwrap();
+    app.run_key_action(KeyAction::TreeCollapseAll).unwrap();
+    app.run_key_action(KeyAction::TreeExpandRecursive).unwrap();
+    app.run_key_action(KeyAction::TreeCollapseRecursive)
+        .unwrap();
+    app.run_key_action(KeyAction::NewFile).unwrap();
+
+    assert!(app.tree.is_empty());
+    assert!(!app.workspace_loaded);
+    assert!(app.fs_watcher.is_none());
+    assert!(!dir.path().join("new_file_1.txt").exists());
+    assert!(app.status.contains("Show files first"), "{}", app.status);
+}
+
+#[test]
+fn blank_start_saves_relative_names_without_overwriting() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("taken.txt"), "keep\n").unwrap();
+    let mut app = crate::startup_blank(dir.path().to_path_buf());
+    app.handle_paste("note".into());
+    assert!(app.save_untitled_as("taken.txt".into(), false).is_err());
+    assert!(app.active_tab().unwrap().untitled);
+    app.save_untitled_as("note.txt".into(), false).unwrap();
+    app.poll_fs_changes().unwrap();
+    let read = |name| fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(read("taken.txt"), "keep\n");
+    assert_eq!(read("note.txt"), "note\n");
+    assert!(app.fs_watcher.is_none());
+}
+
+#[test]
+fn failed_workspace_load_keeps_files_hidden_and_can_be_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("gone");
+    let mut app = crate::startup_blank(root.clone());
+    assert!(app.toggle_files_view().is_err());
+    assert!(!app.files_view_open);
+    fs::create_dir(&root).unwrap();
+    app.toggle_files_view().unwrap();
+    assert!(app.files_view_open);
+    assert!(app.fs_watcher.is_some());
 }
 
 #[test]

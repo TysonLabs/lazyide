@@ -480,6 +480,23 @@ impl App {
     }
 
     pub(crate) fn run_key_action(&mut self, action: KeyAction) -> io::Result<()> {
+        // Folder actions need the tree that a blank start has not loaded.
+        // Without this, New File would write into an unseen directory.
+        if !self.workspace_loaded
+            && matches!(
+                action,
+                KeyAction::NewFile
+                    | KeyAction::RefreshTree
+                    | KeyAction::TreeExpandAll
+                    | KeyAction::TreeCollapseAll
+                    | KeyAction::TreeExpandRecursive
+                    | KeyAction::TreeCollapseRecursive
+            )
+        {
+            let files_key = self.keybinds.display_for(KeyAction::ToggleFiles);
+            self.set_status(format!("Show files first ({files_key})"));
+            return Ok(());
+        }
         match action {
             // Global
             KeyAction::Save => {
@@ -513,15 +530,7 @@ impl App {
                     self.quit = true;
                 }
             }
-            KeyAction::ToggleFiles => {
-                self.files_view_open = !self.files_view_open;
-                if !self.files_view_open {
-                    self.focus = Focus::Editor;
-                    self.set_status("Files view hidden");
-                } else {
-                    self.set_status("Files view shown");
-                }
-            }
+            KeyAction::ToggleFiles => self.toggle_files_view()?,
             KeyAction::CommandPalette => self.open_command_palette(),
             KeyAction::QuickOpen => {
                 self.file_picker_open = true;

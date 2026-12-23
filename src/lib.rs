@@ -33,6 +33,7 @@ mod types;
 mod ui;
 mod util;
 use app::App;
+use keybinds::KeyAction;
 use lsp_client::resolve_rust_analyzer_bin;
 use ui::draw;
 
@@ -52,7 +53,8 @@ pub fn run() -> io::Result<()> {
         println!("       lazyide -n [DIR]");
         println!();
         println!("Arguments:");
-        println!("  [PATH]    File or directory to open (default: current directory)");
+        println!("  [PATH]    File or directory to open (default: a blank Untitled buffer)");
+        println!("            Use `lazyide .` to open the current directory");
         println!("  [FILE2]   Optional second file, opened in another tab (maximum: 2 files)");
         println!();
         println!("Options:");
@@ -71,6 +73,9 @@ pub fn run() -> io::Result<()> {
         let cwd = std::env::current_dir()?;
         if new_buffer {
             return startup_new_buffer(args.first().map(Path::new), &cwd);
+        }
+        if args.is_empty() {
+            return Ok(startup_blank(cwd));
         }
         let paths: Vec<_> = args.iter().map(Path::new).collect();
         startup_app(&paths, vsplit, &cwd)
@@ -184,6 +189,20 @@ fn parse_startup_args(args: &[OsString]) -> io::Result<(&[OsString], bool, bool)
     Ok((paths, vsplit, false))
 }
 
+/// Bare `lazyide`: a focused Untitled buffer without the Files pane. `cwd` is
+/// only the base for relative save names; it is not read until the user shows
+/// the Files pane.
+fn startup_blank(cwd: PathBuf) -> App {
+    let mut app = App::without_workspace(cwd);
+    app.files_view_open = false;
+    app.open_untitled_buffer();
+    let files_key = app.keybinds.display_for(KeyAction::ToggleFiles);
+    app.set_status(format!(
+        "{files_key} shows files; `lazyide .` opens this folder"
+    ));
+    app
+}
+
 /// `lazyide -n [DIR]`: the directory (default: cwd) with the Files pane, plus
 /// a focused Untitled buffer kept in memory until its first save.
 fn startup_new_buffer(dir: Option<&Path>, cwd: &Path) -> io::Result<App> {
@@ -206,6 +225,8 @@ fn resolve_startup_path(path: Option<&Path>, cwd: &Path) -> io::Result<(PathBuf,
     let metadata = std::fs::metadata(&path).map_err(|err| {
         io::Error::new(err.kind(), format!("Cannot open {}: {err}", path.display()))
     })?;
+    // Drop `.` components, so `lazyide .` does not show its root as `/dir/.`.
+    let path: PathBuf = path.components().collect();
     if metadata.is_dir() {
         return Ok((path, None));
     }

@@ -6,7 +6,8 @@
 git clone https://github.com/TysonLabs/lazyide.git
 cd lazyide
 cargo build && cargo test
-cargo run        # opens the current directory
+cargo run        # starts with a blank Untitled buffer
+cargo run -- .   # opens the current directory
 cargo run -- -n  # opens the current directory with a new Untitled buffer
 ```
 

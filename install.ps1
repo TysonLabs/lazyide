@@ -219,7 +219,7 @@ if (-not $DryRun) {
 
     Write-Host ""
     Write-Host "  lazyide $Version installed successfully!" -ForegroundColor Green
-    Write-Host "  Run " -NoNewline; Write-Host "lazyide" -ForegroundColor Cyan -NoNewline; Write-Host " to get started."
+    Write-Host "  Run " -NoNewline; Write-Host "lazyide ." -ForegroundColor Cyan -NoNewline; Write-Host " in a project folder to get started."
     Write-Host "  Run " -NoNewline; Write-Host "lazyide --setup" -ForegroundColor Cyan -NoNewline; Write-Host " to check optional tool status."
     Write-Host ""
 }
