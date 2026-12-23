@@ -1,7 +1,12 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{resolve_startup_path, syntax::SyntaxLang, types::Focus};
+use crate::{
+    keybinds::KeyAction,
+    resolve_startup_path,
+    syntax::SyntaxLang,
+    types::{CommandAction, Focus},
+};
 
 // Keep the single-file/directory regression cases alongside multi-file tests.
 fn startup_app(path: Option<&Path>, cwd: &Path) -> std::io::Result<crate::app::App> {
@@ -22,7 +27,8 @@ fn explicit_directories_open_projects() {
         assert_eq!(root, expected);
         assert!(file.is_none());
         let app = startup_app(argument, dir.path()).unwrap();
-        assert_eq!(app.root, expected);
+        // Compare the spelling: Path equality ignores a trailing `/.`.
+        assert_eq!(app.root.as_os_str(), expected.as_os_str());
         assert!(app.tabs.is_empty());
         assert_eq!(app.focus, Focus::Tree);
         assert!(app.files_view_open);
@@ -58,6 +64,28 @@ fn blank_start_does_not_read_the_directory_until_files_are_shown() {
     app.toggle_files_view().unwrap();
     assert!(app.files_view_open);
     assert!(app.fs_watcher.is_none());
+}
+
+#[test]
+fn blank_start_tree_actions_do_not_bypass_the_deferred_load() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    let mut app = crate::startup_blank(dir.path().to_path_buf());
+
+    app.run_key_action(KeyAction::RefreshTree).unwrap();
+    app.run_command_action(CommandAction::RefreshTree).unwrap();
+    app.run_key_action(KeyAction::TreeExpandAll).unwrap();
+    app.run_key_action(KeyAction::TreeCollapseAll).unwrap();
+    app.run_key_action(KeyAction::TreeExpandRecursive).unwrap();
+    app.run_key_action(KeyAction::TreeCollapseRecursive)
+        .unwrap();
+    app.run_key_action(KeyAction::NewFile).unwrap();
+
+    assert!(app.tree.is_empty());
+    assert!(!app.workspace_loaded);
+    assert!(app.fs_watcher.is_none());
+    assert!(!dir.path().join("new_file_1.txt").exists());
+    assert!(app.status.contains("Show files first"), "{}", app.status);
 }
 
 #[test]

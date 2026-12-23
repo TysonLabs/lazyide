@@ -225,6 +225,8 @@ fn resolve_startup_path(path: Option<&Path>, cwd: &Path) -> io::Result<(PathBuf,
     let metadata = std::fs::metadata(&path).map_err(|err| {
         io::Error::new(err.kind(), format!("Cannot open {}: {err}", path.display()))
     })?;
+    // Drop `.` components, so `lazyide .` does not show its root as `/dir/.`.
+    let path: PathBuf = path.components().collect();
     if metadata.is_dir() {
         return Ok((path, None));
     }

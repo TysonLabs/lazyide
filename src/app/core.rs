@@ -670,10 +670,7 @@ impl App {
                 self.save_file()?;
             }
             CommandAction::ReopenClosedFile => self.reopen_last_closed_file()?,
-            CommandAction::RefreshTree => {
-                self.rebuild_tree()?;
-                self.set_status("Tree refreshed");
-            }
+            CommandAction::RefreshTree => self.run_key_action(KeyAction::RefreshTree)?,
             CommandAction::ToggleFiles => self.toggle_files_view()?,
             CommandAction::GotoDefinition => self.request_lsp_definition(),
             CommandAction::ReplaceInFile => {
