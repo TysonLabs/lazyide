@@ -505,7 +505,7 @@ main() {
 
     if [ "$DRY_RUN" = false ]; then
         printf "\n  ${GREEN}${BOLD}lazyide ${VERSION} installed successfully!${RESET}\n"
-        printf "  Run ${CYAN}lazyide${RESET} to get started.\n"
+        printf "  Run ${CYAN}lazyide .${RESET} in a project folder to get started.\n"
         printf "  Run ${CYAN}lazyide --setup${RESET} to check optional tool status.\n\n"
 
         if [ "$PATH_MODIFIED" = true ]; then

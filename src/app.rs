@@ -140,6 +140,8 @@ pub(crate) struct App {
     pub(crate) pending: PendingAction,
     pub(crate) quit: bool,
     pub(crate) files_view_open: bool,
+    /// False after a blank start until the Files pane is first shown.
+    pub(crate) workspace_loaded: bool,
     pub(crate) files_pane_width: u16,
     pub(crate) divider_dragging: bool,
     pub(crate) menu_open: bool,

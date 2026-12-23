@@ -513,15 +513,7 @@ impl App {
                     self.quit = true;
                 }
             }
-            KeyAction::ToggleFiles => {
-                self.files_view_open = !self.files_view_open;
-                if !self.files_view_open {
-                    self.focus = Focus::Editor;
-                    self.set_status("Files view hidden");
-                } else {
-                    self.set_status("Files view shown");
-                }
-            }
+            KeyAction::ToggleFiles => self.toggle_files_view()?,
             KeyAction::CommandPalette => self.open_command_palette(),
             KeyAction::QuickOpen => {
                 self.file_picker_open = true;

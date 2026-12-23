@@ -46,6 +46,13 @@ impl App {
     pub(crate) const SCROLL_LINES: usize = 3;
 
     pub(crate) fn new(root: PathBuf) -> io::Result<Self> {
+        let mut app = Self::without_workspace(root);
+        app.load_workspace()?;
+        Ok(app)
+    }
+
+    /// An app that has not read `root` yet; see [`Self::load_workspace`].
+    pub(crate) fn without_workspace(root: PathBuf) -> Self {
         let themes = load_themes();
         let default_theme_index = themes
             .iter()
@@ -69,6 +76,7 @@ impl App {
             pending: PendingAction::None,
             quit: false,
             files_view_open: true,
+            workspace_loaded: false,
             files_pane_width: 32,
             divider_dragging: false,
             menu_open: false,
@@ -181,12 +189,20 @@ impl App {
             last_run_result: Vec::new(),
             jupyter_cmd: vec!["jupyter".to_string()],
         };
-        app.git_branch = detect_git_branch(&app.root);
-        app.git_file_statuses = compute_git_file_statuses(&app.root);
-        app.git_change_summary = compute_git_change_summary(&app.root);
         app.restore_persisted_state();
-        app.rebuild_tree()?;
-        app.start_fs_watcher();
+        app
+    }
+
+    /// Read the root directory: file tree, git state and the recursive
+    /// watcher. A blank start defers this, because `root` may be the home
+    /// directory and the watcher visits every directory below it on Linux.
+    pub(crate) fn load_workspace(&mut self) -> io::Result<()> {
+        self.rebuild_tree()?;
+        self.git_branch = detect_git_branch(&self.root);
+        self.git_file_statuses = compute_git_file_statuses(&self.root);
+        self.git_change_summary = compute_git_change_summary(&self.root);
+        self.start_fs_watcher();
+        self.workspace_loaded = true;
         let has_ra = resolve_rust_analyzer_bin().is_some();
         let has_rg = Command::new("rg").arg("--version").output().is_ok();
         if !has_ra || !has_rg {
@@ -197,14 +213,32 @@ impl App {
             if !has_rg {
                 missing.push("rg");
             }
-            app.set_status(format!(
+            self.set_status(format!(
                 "Missing tools: {}. Run `lazyide --setup` to install.",
                 missing.join(", ")
             ));
         } else {
-            app.set_status(format!("Root: {}", app.root.display()));
+            self.set_status(format!("Root: {}", self.root.display()));
         }
-        Ok(app)
+        Ok(())
+    }
+
+    /// Show or hide the Files pane, loading the workspace the first time it
+    /// is shown after a blank start.
+    pub(crate) fn toggle_files_view(&mut self) -> io::Result<()> {
+        if self.files_view_open {
+            self.files_view_open = false;
+            self.focus = Focus::Editor;
+            self.set_status("Files view hidden");
+            return Ok(());
+        }
+        if self.workspace_loaded {
+            self.set_status("Files view shown");
+        } else {
+            self.load_workspace()?;
+        }
+        self.files_view_open = true;
+        Ok(())
     }
 
     pub(crate) fn start_fs_watcher(&mut self) {
@@ -640,15 +674,7 @@ impl App {
                 self.rebuild_tree()?;
                 self.set_status("Tree refreshed");
             }
-            CommandAction::ToggleFiles => {
-                self.files_view_open = !self.files_view_open;
-                if !self.files_view_open {
-                    self.focus = Focus::Editor;
-                    self.set_status("Files view hidden");
-                } else {
-                    self.set_status("Files view shown");
-                }
-            }
+            CommandAction::ToggleFiles => self.toggle_files_view()?,
             CommandAction::GotoDefinition => self.request_lsp_definition(),
             CommandAction::ReplaceInFile => {
                 self.open_replace_prompt();
