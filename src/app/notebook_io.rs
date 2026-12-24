@@ -634,6 +634,25 @@ mod tests {
         assert!(app.tabs[0].dirty);
     }
 
+    /// Git for Windows often checks files out with CRLF.
+    #[test]
+    fn crlf_notebook_saves_without_a_prompt_and_keeps_crlf() {
+        let tmp = tempdir().expect("tempdir");
+        let on_disk = V44.replace('\n', "\r\n");
+        let (mut app, path) = open(tmp.path(), "a.ipynb", &on_disk);
+        let row = app.tabs[0].editor.lines().len() - 1;
+        edit_line(&mut app, row, "crlf_edit = 1");
+        assert_eq!(app.save_file().expect("save"), SaveOutcome::Saved);
+        let saved = fs::read_to_string(&path).expect("read");
+        assert!(saved.contains("crlf_edit = 1"));
+        assert_eq!(saved.matches('\n').count(), saved.matches("\r\n").count());
+        assert!(!app.tabs[0].dirty);
+
+        // The file on disk is the one the tab knows: a second save is clean.
+        edit_line(&mut app, row, "crlf_edit = 2");
+        assert_eq!(app.save_file().expect("save again"), SaveOutcome::Saved);
+    }
+
     /// Plan test 13: a non-canonical notebook asks before reformatting.
     #[test]
     fn noncanonical_close_prompt_asks_before_reformat() {

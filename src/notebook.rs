@@ -132,6 +132,9 @@ struct Cell {
 #[derive(Debug, Clone)]
 pub(crate) struct NotebookDoc {
     original_bytes: String,
+    /// Every line of the file ends with CRLF; saves keep that. The raw JSON
+    /// pieces below always hold LF.
+    crlf: bool,
     disk_digest: u64,
     root: Fields,
     cells: Vec<Cell>,
@@ -344,9 +347,19 @@ fn is_object(raw: &RawValue) -> bool {
     raw.get().starts_with('{')
 }
 
+/// True when `text` has line breaks and every one is CRLF.
+fn is_crlf(text: &str) -> bool {
+    let breaks = text.matches('\n').count();
+    breaks > 0 && text.matches("\r\n").count() == breaks
+}
+
 /// Parse notebook bytes into a doc, or say why it must open as raw JSON.
 pub(crate) fn project(text: &str) -> Result<NotebookDoc, NotebookOpenError> {
-    let root_raw = serde_json::from_str::<Box<RawValue>>(text)
+    // JSON strings cannot hold a raw line break, so this changes only the
+    // whitespace between values, never cell contents.
+    let lf_text = text.replace("\r\n", "\n");
+    let crlf = is_crlf(text);
+    let root_raw = serde_json::from_str::<Box<RawValue>>(&lf_text)
         .map_err(|e| NotebookOpenError::InvalidJson(e.to_string()))?;
     let root = parse_object(root_raw.get(), "root")?;
     let nbformat = field(&root, "nbformat").map(value_of);
@@ -381,10 +394,11 @@ pub(crate) fn project(text: &str) -> Result<NotebookDoc, NotebookOpenError> {
     }
     let mut used = HashSet::new();
     let tokens: Vec<String> = cells.iter().map(|_| fresh_token(&mut used)).collect();
-    let layout_canonical = assemble(&root, cells.iter().map(|c| &c.fields)) == text;
+    let layout_canonical = assemble(&root, cells.iter().map(|c| &c.fields), crlf) == text;
     let projected_text = render(&cells, &tokens);
     Ok(NotebookDoc {
         original_bytes: text.to_string(),
+        crlf,
         disk_digest: digest(text.as_bytes()),
         root,
         cells,
@@ -584,8 +598,9 @@ fn render(cells: &[Cell], tokens: &[String]) -> String {
     out
 }
 
-/// The Jupyter layout (indent 1, `": "`) around raw values.
-fn assemble<'a>(root: &Fields, cells: impl Iterator<Item = &'a Fields>) -> String {
+/// The Jupyter layout (indent 1, `": "`) around raw values, with CRLF line
+/// ends when `crlf` is set.
+fn assemble<'a>(root: &Fields, cells: impl Iterator<Item = &'a Fields>, crlf: bool) -> String {
     let mut cells_json = String::new();
     for (i, fields) in cells.enumerate() {
         cells_json.push_str(if i == 0 { "[\n  " } else { ",\n  " });
@@ -595,6 +610,9 @@ fn assemble<'a>(root: &Fields, cells: impl Iterator<Item = &'a Fields>) -> Strin
     let mut out = String::new();
     write_object(&mut out, root, 0, Some(&cells_json));
     out.push('\n');
+    if crlf {
+        out = out.replace('\n', "\r\n");
+    }
     out
 }
 
@@ -802,7 +820,7 @@ pub(crate) fn rebuild(doc: &NotebookDoc, edited: &str) -> Result<Rebuilt, Notebo
         out_cells.push(fields);
     }
     Ok(Rebuilt {
-        bytes: assemble(&doc.root, out_cells.iter()),
+        bytes: assemble(&doc.root, out_cells.iter(), doc.crlf),
         unchanged: false,
         new_tokens,
         replaced_tokens,
@@ -1055,6 +1073,46 @@ mod tests {
         for (name, text) in PROJECTABLE {
             assert_eq!(doc(text).layout_canonical(), name != "indent2", "{name}");
         }
+    }
+
+    #[test]
+    fn crlf_files_are_canonical_and_keep_crlf_on_save() {
+        for (name, text) in PROJECTABLE {
+            let on_disk = text.replace('\n', "\r\n");
+            let mut d = doc(&on_disk);
+            assert_eq!(d.layout_canonical(), name != "indent2", "{name}");
+            // The buffer is the same as for the LF file.
+            assert_eq!(
+                strip_tokens(d.projected_text()),
+                strip_tokens(doc(text).projected_text()),
+                "{name}"
+            );
+            let noop = rebuild(&d, d.projected_text()).unwrap();
+            assert!(noop.unchanged, "{name}");
+            assert_eq!(noop.bytes, on_disk, "{name}");
+
+            // A real save equals the LF save, except for the line ends.
+            d.set_clear_outputs(true);
+            let saved = rebuild(&d, d.projected_text()).unwrap();
+            let mut lf = doc(text);
+            lf.set_clear_outputs(true);
+            let lf_saved = rebuild(&lf, lf.projected_text()).unwrap();
+            assert_eq!(saved.bytes, lf_saved.bytes.replace('\n', "\r\n"), "{name}");
+            d.commit_save(&saved);
+            assert!(d.layout_canonical(), "{name}");
+        }
+    }
+
+    #[test]
+    fn mixed_line_ends_are_not_canonical_and_save_as_lf() {
+        let mixed = V44.replacen('\n', "\r\n", 5);
+        let mut d = doc(&mixed);
+        assert!(!d.layout_canonical());
+        let noop = rebuild(&d, d.projected_text()).unwrap();
+        assert_eq!(noop.bytes, mixed);
+        d.set_clear_outputs(true);
+        let saved = rebuild(&d, d.projected_text()).unwrap();
+        assert!(!saved.bytes.contains('\r'));
     }
 
     #[test]

@@ -203,7 +203,10 @@ and floats need no Python-compatible printer.
 
 `layout_canonical` is set at open to `assemble(unchanged doc) == original_bytes`.
 It is false only when the outer layout differs from Jupyter's (another indent
-width, or whitespace between keys). Then the first real save asks:
+width, or whitespace between keys). A file whose line breaks are all CRLF is
+parsed as LF, and `NotebookDoc::crlf` makes `assemble` write CRLF again, so it
+stays canonical. Mixed line breaks are not canonical and save as LF. When the
+layout is not canonical, the first real save asks:
 "Saving will change this notebook's JSON whitespace. Cell contents and outputs
 are kept. Save? (y/n)". This is a new `PendingAction::NotebookReformat
 { then_close: bool }`, with the same input, mouse-modal, hint and render wiring
