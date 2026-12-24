@@ -39,6 +39,8 @@ mod reopen_tests;
 mod search;
 #[cfg(test)]
 mod untitled_tests;
+#[cfg(test)]
+mod watcher_tests;
 
 pub(crate) struct ContextMenuState {
     pub(crate) open: bool,

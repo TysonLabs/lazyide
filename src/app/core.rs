@@ -14,7 +14,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use arboard::Clipboard;
-use notify::{Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use ratatui::layout::Rect;
 
 use crate::keybinds::{KeyAction, load_keybindings};
@@ -253,7 +253,11 @@ impl App {
                     });
                 }
             },
-            Config::default().with_poll_interval(Duration::from_millis(250)),
+            // No open events: a refresh opens files and directories itself, so on
+            // Linux each refresh would trigger the next one.
+            Config::default()
+                .with_poll_interval(Duration::from_millis(250))
+                .with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE),
         ) {
             Ok(w) => w,
             Err(err) => {
