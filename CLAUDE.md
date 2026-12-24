@@ -19,6 +19,8 @@ cargo run -- <path>    # Open a directory, or one or two files (add -vsplit for 
 
 Rust 2024 edition. No custom build scripts. CI (`.github/workflows/ci.yml`) runs `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
 
+Dependabot (`.github/dependabot.yml`) opens grouped weekly update PRs for Cargo and GitHub Actions. Review them like any other PR; never auto-merge.
+
 ## Architecture
 
 The app is now modular (library + thin binary launcher):
