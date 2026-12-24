@@ -887,7 +887,8 @@ mod tests {
         assert!(app.tabs.iter().any(|t| t.path == moved));
         assert!(app.expanded.contains(&root.join("src/app")));
         assert_eq!(app.tree[app.selected].path, moved);
-        assert_eq!(app.status, "Moved a.rs to src/app");
+        let shown = Path::new("src").join("app");
+        assert_eq!(app.status, format!("Moved a.rs to {}", shown.display()));
     }
 
     #[test]

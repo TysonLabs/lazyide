@@ -33,6 +33,19 @@ jobs:
       - name: Test
         run: cargo test
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --no-fail-fast
+
   musl:
     runs-on: ubuntu-latest
     steps:
