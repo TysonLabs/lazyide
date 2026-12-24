@@ -81,7 +81,8 @@ Sleep 300ms
 Enter
 Sleep 300ms
 Screenshot demo/notebooks-running.png
-Sleep 2700ms
+Wait+Screen@30s /Run finished/
+Sleep 500ms
 Screenshot demo/notebooks.png
 
 # After the message clears: the new cell has run (its output summary)

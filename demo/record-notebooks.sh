@@ -27,6 +27,11 @@ printf '%s\n' '{"theme_name":"One Dark Pro","files_pane_width":28,"word_wrap":fa
     > "$XDG_CONFIG_HOME/lazyide/state.json"
 
 cargo build --release
+
+# Warm up Jupyter off camera: a first run (imports, matplotlib font cache)
+# is much slower than the ones after it.
+jupyter nbconvert --to notebook --execute --allow-errors \
+    --output-dir "$WORK/warmup" demo/notebooks/sales.ipynb
 vhs demo/notebooks.tape
 
 echo "Done! Output: demo/notebooks.gif + demo/notebooks.mp4 + demo/notebooks.png"
