@@ -6,8 +6,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Slower on large files; see the comment in Cargo.toml.
+      - dependency-name: ratatui-textarea
+        versions: ["0.9.x"]
     groups:
-      # ratatui-textarea must match the ratatui version, so they move together.
+      # The ratatui crates are released together.
       ratatui:
         patterns: ["ratatui*"]
       cargo-minor-patch:
