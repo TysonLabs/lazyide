@@ -441,7 +441,8 @@ fn failed_save_error_is_readable_beside_the_filename_field_at_80_columns() {
     let buf = term.backend().buffer().clone();
     let row: String = (0..80).map(|x| buf[(x, 23)].symbol().to_string()).collect();
     assert!(row.contains("Save as:"), "{row}");
-    assert!(row.contains("File exists"), "{row}");
+    // Windows words it "The file exists."
+    assert!(row.to_lowercase().contains("file exists"), "{row}");
 }
 
 #[test]

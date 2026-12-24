@@ -1,0 +1,3 @@
+# The tests compare these files byte for byte. Git for Windows must not convert
+# their line endings.
+src/notebook/testdata/*.ipynb -text

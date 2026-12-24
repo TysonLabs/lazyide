@@ -500,7 +500,7 @@ mod tests {
         // Outside the root: fall back to the full path components
         assert_eq!(
             breadcrumbs(root, Path::new("/etc/hosts")),
-            "/ › etc › hosts"
+            format!("{} › etc › hosts", std::path::MAIN_SEPARATOR)
         );
     }
 
