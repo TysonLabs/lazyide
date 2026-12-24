@@ -249,7 +249,7 @@ Bracket colorization uses a depth counter computed per-file in `compute_fold_ran
 
 ## File Tree
 
-The tree is a flat `Vec<TreeItem>` built by `walk_dir()` (depth-first). Each item stores its `depth` for indentation. Expanded state is tracked in a `HashSet<PathBuf>`. The tree is rebuilt on file system changes (via `notify` crate watcher with 120ms debounce).
+The tree is a flat `Vec<TreeItem>` built by `walk_dir()` (depth-first). Each item stores its `depth` for indentation. Expanded state is tracked in a `HashSet<PathBuf>`. The tree is rebuilt on file system changes (via `notify` crate watcher with 120ms debounce). The watcher ignores file-open events: a refresh opens files itself, so on Linux each refresh would trigger the next one.
 
 ## Git Integration
 
