@@ -1,0 +1,24 @@
+# Weekly version updates. Security updates are a repository setting and do not
+# wait for this schedule. Major updates get their own PR.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # ratatui-textarea must match the ratatui version, so they move together.
+      ratatui:
+        patterns: ["ratatui*"]
+      cargo-minor-patch:
+        patterns: ["*"]
+        exclude-patterns: ["ratatui*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
