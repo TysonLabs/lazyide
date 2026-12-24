@@ -296,7 +296,7 @@ cargo run -- README.md
 cargo test
 ```
 
-Requires Rust 2024 edition.
+Requires Rust 1.91 or newer (2024 edition).
 
 ## Optional tools
 
